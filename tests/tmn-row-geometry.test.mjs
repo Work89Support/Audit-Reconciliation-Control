@@ -23,4 +23,27 @@ const ink=(x,y,w,h,value)=>{for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)lo
 ink(90,750,120,10,0);ink(320,750,30,10,0);ink(90,780,40,8,145);
 const lowerGeometry=G.analyze(lower),clock=lowerGeometry.rows[0].time;
 assert.ok(clock[1]<=780&&clock[1]+clock[3]>=788,'ต้องเก็บเวลาในภาพจริงครบแม้อยู่ท้ายสุด');
+// A short final screenshot uses the same columns as a full phone capture.
+// Keep both rows and their real crops instead of rejecting its aspect ratio.
+function compactImage(height=651){
+ const image={width:1080,height,data:new Uint8Array(1080*height*3).fill(255)};
+ const fill=(x,y,w,h,value)=>{for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)image.data.fill(value,(yy*1080+xx)*3,(yy*1080+xx)*3+3);};
+ for(const y of (height===651?[254,468]:[254])){fill(210,y,400,30,0);fill(840,y,180,30,0);fill(230,y+70,170,24,145);}
+ return image;
+}
+for(const height of [651,410]){
+ const image=compactImage(height),g=G.analyze(image),flow=G.reflow(image,g);
+ assert.equal(g.rows.length,height===651?2:1);
+ for(const r of g.rows){
+  for(const crop of [r.desc,r.amount,r.time])assert.ok(crop[0]>=0&&crop[1]>=0&&crop[0]+crop[2]<=image.width&&crop[1]+crop[3]<=image.height);
+  assert.ok(r.time[1]+r.time[3]>=r.desc[1]+70+24,'visible time stays inside its own row crop');
+ }
+ assert.equal(flow.blocks.length,g.rows.length+2);
+ assert.deepEqual(flow.data,G.reflow(image,g).data,'short-page crop must be lossless and deterministic');
+}
+const noAmount=compactImage();
+for(let y=248;y<300;y++)noAmount.data.fill(255,(y*1080+799)*3,(y*1080+1069)*3);
+assert.throws(()=>G.analyze(noAmount),/physical amount missing/,'short pages still need a visible amount for every row');
+assert.throws(()=>G.analyze({width:1080,height:200,data:new Uint8Array(1080*200*3)}),/Unsupported/,'header-only fragments do not prove a transaction');
+assert.throws(()=>G.analyze({width:1080,height:651,data:new Uint8Array(10)}),/Unsupported/);
 console.log('PASS physical TMN row crops, duplicate occurrences, source-region evidence, no mutation and strictly proven cropped continuation; no services or database writes');
