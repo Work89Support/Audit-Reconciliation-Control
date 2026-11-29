@@ -6263,6 +6263,7 @@ VIEWS['account-holds'] = (root) => AccountReviewHolds.mountManager(root,{
   actor:()=>Sb.authUser()?.id,
   role:()=>state.role,
   today:PROD_TODAY,
+  defaultStartDate:state.filters.to||PROD_TODAY,
   companies:Sb.reviewHoldRegistryCompanies,
   accounts:Sb.bankAccountRegistryRows,
   manageAccount:Sb.manageBankAccountRegistry,

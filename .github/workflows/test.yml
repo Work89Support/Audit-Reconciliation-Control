@@ -48,7 +48,7 @@ jobs:
       - name: Verify source intake and selected-source handoff without production writes
         run: node tests/source-workspace.test.cjs
       - name: Verify suspended-account hold scope and report distinction
-        run: node --test tests/account-review-holds.test.cjs && node tests/continuous-account-review-hold.test.cjs
+        run: node --test tests/account-review-holds.test.cjs tests/managed-account-review-holds.test.cjs tests/account-hold-effective-date.test.cjs && node tests/continuous-account-review-hold.test.cjs
       - name: Verify AZPAY source time and cross-day display
         run: node tests/azpay-source-cross-day.test.cjs
       - name: Verify queue auto refresh and draft protection
