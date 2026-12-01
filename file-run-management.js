@@ -71,8 +71,15 @@
   return new Set(files.filter(f=>!f.excluded&&['bo_main','stm_pdf','pm_statement'].includes(f.kind)
    &&f.company===company&&(previous?previous.has(f.id):f.business_date===date)).map(f=>f.id));
  }
+ function correctionNoticeHtml(receipt,state){
+  const paused=state?.hold?.paused||state?.manualOnly||state?.preflight?.blocked;
+  const title=!state?'บันทึกเวอร์ชันแล้ว · ยังตรวจสถานะคิวล่าสุดไม่ได้':paused
+   ?receipt.pre_run_duplicate?'กันเฉพาะไฟล์ซ้ำแล้ว · รอบนี้ยังพักตามเงื่อนไขเดิม':'บันทึกเวอร์ชันแล้ว · พักรอบบริษัท–วันที่นี้รอทบทวน'
+   :receipt.pre_run_duplicate?'กันเฉพาะไฟล์ซ้ำแล้ว · บริษัทดำเนินการตามคิวปกติ':'บันทึกเวอร์ชันแล้ว · คงสถานะรอบตามระบบ';
+  return `<aside class="manual-note" role="status" data-correction-receipt><strong>${esc(title)}</strong><p>${esc(receipt.effective_name)} · ${esc(kindLabel[receipt.kind]||receipt.kind)} · เวอร์ชัน ${esc(receipt.revision)}</p><p>${!state?'โหลดไฟล์/สถานะล่าสุดก่อนสั่งงานต่อ':paused?esc(state.hold?.reason||'ตรวจคำเตือนและทบทวนผลก่อนสั่งงานต่อ'):'การบันทึกนี้ไม่ได้สั่งรันมือหรือปลดพักรอบอื่น'}</p><p>เก็บต้นฉบับและประวัติไว้ ผลหลัก ยอด และเคสที่ปิดแล้วคงเดิม</p></aside>`;
+ }
  function mount(host,opts){
-  let files=[],hold=null,manualOnly=false,runState=null,error='',busy=false,selected=new Set(),selectionLoaded=false,alive=true,reviewing=null,editor=null,upload=null,holdReason='',picker=null,addition=null,initialOpened=false;
+  let files=[],hold=null,manualOnly=false,runState=null,error='',busy=false,correctionPending=false,selected=new Set(),selectionLoaded=false,alive=true,reviewing=null,editor=null,upload=null,holdReason='',picker=null,addition=null,initialOpened=false;
   const actor=opts.actor?.(),sameActor=()=>!actor||opts.actor?.()===actor;
   function draw(){
    if(!alive)return;
@@ -152,6 +159,7 @@
   function edit(f,foreign=false){
    if(!sameActor()||!canManage(opts.role()))return;
    editor={fileId:f.id,expectedRevision:f.revision,name:f.file_name,company:foreign?opts.company:f.company,date:foreign?opts.date:f.business_date,kind:f.kind,replacementId:null,excluded:!!f.excluded,reason:'',...(foreign?{originCompany:f.company,originDate:f.business_date}:{})};upload=null;addition=null;draw();
+   if(opts.focusKind){const field=host.querySelector('[data-kind]');field?.scrollIntoView?.({block:'center'});field?.focus?.({preventScroll:true});}
   }
   function pickerHtml(){return `<section class="manual-review"><h4>ค้นไฟล์ในคลัง — อ่านอย่างเดียวจนกดยืนยันแก้ข้อมูล</h4><div class="manual-fields"><label>บริษัทต้นทาง<select data-source-company>${(opts.companies||[opts.company]).map(c=>`<option ${c===picker.company?'selected':''}>${esc(c)}</option>`).join('')}</select></label><label>วันที่ต้นทาง<input type="date" data-source-date value="${esc(picker.date)}"></label></div><button data-source-search ${busy||picker.loading?'disabled':''}>ค้นไฟล์ต้นทาง</button><button data-source-close>ปิดการค้นหา</button><p role="status">${esc(picker.error||(!picker.loaded?'เลือกบริษัทและวันที่แล้วค้นหา':picker.files.length?`พบ ${picker.files.length} ไฟล์`:'ไม่พบไฟล์ที่ใช้ตรวจในขอบเขตนี้'))}</p>${picker.files.map((f,i)=>`<article><strong>${esc(f.file_name)}</strong><p>${esc(f.company)} · วันอ้างอิง ${esc(f.business_date)} · ${esc(kindLabel[f.kind])} · เวอร์ชัน ${esc(f.revision)}</p><button data-source-use="${i}" ${busy||f.excluded||!canManage(opts.role())||files.some(x=>x.id===f.id||x.physical_source_file_id===f.physical_source_file_id&&f.physical_source_file_id)?'disabled':''}>ทบทวนนำไฟล์เข้ารอบ ${esc(opts.company)} · ${esc(opts.date)}</button></article>`).join('')}</section>`;}
   function bindPicker(){
@@ -169,9 +177,9 @@
    host.querySelector('[data-add-cancel]').onclick=()=>{addition=null;draw();};
    host.querySelector('[data-add-save]').onclick=async()=>{try{if(!sameActor()||busy||!canManage(opts.role()))return;const b=addition,file=b.file;if(!file||!file.size||file.size>50*1024*1024)throw Error('เลือกไฟล์ที่มีข้อมูลและไม่เกิน 50 MB');if(b.reason.trim().length<10)throw Error('ระบุเหตุผลอย่างน้อย 10 ตัวอักษร');if(!await opts.confirmAddition({company:opts.company,date:opts.date,kind:b.kind,name:file.name,reason:b.reason}))return;if(!sameActor()||!canManage(opts.role())||addition!==b)return;await action(async()=>{const result=await opts.addSource({company:opts.company,date:opts.date,kind:b.kind,reason:b.reason},file);selected.add(result.source_file_id);addition=null;reviewing=result.reused?'<p role="status">ใช้ไฟล์เดิมที่มีอยู่แล้ว ไม่เพิ่มรายการซ้ำ</p>':'<p role="status">เพิ่มไฟล์แล้ว พักบอทรอบนี้ไว้ ยังไม่รันหรือใช้ผลหลัก</p>';});}catch(e){error=e.message;draw();}};
   }
-  function editorHtml(){const f=editor;return `<div class="manual-review"><h4>เพิ่มเวอร์ชันไฟล์ · เก็บต้นฉบับไว้</h4>${f.originCompany?`<p class="manual-note">ต้นทาง ${esc(f.originCompany)} · ${esc(f.originDate)} → รอบที่จะใช้ ${esc(opts.company)} · ${esc(opts.date)} ตรวจเนื้อไฟล์และเหตุผลก่อนยืนยัน เก็บรอบเดิมเป็นประวัติและพักบอททั้งสองรอบ ไม่คัดลอกยอดหรือเคส</p>`:''}<div class="manual-fields"><label>ชื่อใหม่ <input data-name value="${esc(f.name)}"></label>
+  function editorHtml(){const f=editor;return `<div class="manual-review"><h4>แก้ข้อมูลไฟล์: ${esc(f.name)}</h4><p>บันทึกเป็นเวอร์ชันใหม่ · เก็บต้นฉบับไว้</p>${f.originCompany?`<p class="manual-note">ต้นทาง ${esc(f.originCompany)} · ${esc(f.originDate)} → รอบที่จะใช้ ${esc(opts.company)} · ${esc(opts.date)} ตรวจเนื้อไฟล์และเหตุผลก่อนยืนยัน เก็บรอบเดิมเป็นประวัติและพักบอททั้งสองรอบ ไม่คัดลอกยอดหรือเคส</p>`:''}<div class="manual-fields"><label>ชื่อใหม่ <input data-name value="${esc(f.name)}"></label>
     <label>บริษัท <select data-company>${(opts.companies||[opts.company]).map(c=>`<option value="${esc(c)}" ${c===f.company?'selected':''}>${esc(c)}</option>`).join('')}</select></label><label>วันที่ <input type="date" data-date value="${esc(f.date)}"></label>
-    <label>ประเภท <select data-kind>${kinds.map(k=>`<option value="${k}" ${f.kind===k?'selected':''}>${esc(kindLabel[k])}</option>`).join('')}</select></label>
+    <label>ประเภทไฟล์ <select data-kind>${kinds.map(k=>`<option value="${k}" ${f.kind===k?'selected':''}>${esc(kindLabel[k])}</option>`).join('')}</select></label>
     <label>ฉบับแทน <select data-replacement><option value="">ใช้ไฟล์เดิม</option>${files.filter(x=>x.id!==f.fileId&&!x.excluded).map(x=>`<option value="${esc(x.id)}" ${f.replacementId===x.id?'selected':''}>${esc(x.file_name)}</option>`).join('')}</select></label>
     <label>หรืออัปโหลดฉบับแก้ไข <input type="file" data-upload accept=".xlsx,.xls,.xlsm,.csv,.pdf,.docx"></label>
     ${upload?`<p>เลือกฉบับอัปโหลดไว้: ${esc(upload.name)} · ${upload.size} ไบต์</p>`:''}</div><label class="manual-check"><input type="checkbox" data-exclude ${f.excluded?'checked':''}>กักไฟล์นี้ ไม่นำเข้ารัน</label>
@@ -182,19 +190,24 @@
    host.querySelector('[data-upload]').onchange=e=>{upload=e.target.files[0]||null;};
    host.querySelector('[data-cancel-edit]').onclick=()=>{editor=null;upload=null;draw();};
    host.querySelector('[data-save]').onclick=async()=>{
+    if(busy||correctionPending)return;
+    correctionPending=true;
     try{
      if(!sameActor()||!canManage(opts.role()))throw Error('เฉพาะหัวหน้า/ผู้ดูแล');
      const b=validateCorrection({...editor,name:editor.name.trim(),company:editor.company.trim().toUpperCase(),reason:String(editor.reason||'').trim()});
+     const original=files.find(file=>file.id===b.fileId);
+     if(!upload&&!b.replacementId&&original&&b.name===original.file_name&&b.company===original.company&&b.date===original.business_date&&b.kind===original.kind&&b.excluded===!!original.excluded)throw Error('ยังไม่ได้เปลี่ยนข้อมูลไฟล์ กรุณาเลือกประเภทหรือข้อมูลที่ต้องการแก้');
      if(upload&&b.replacementId)throw Error('เลือกฉบับแทนจากคลังหรืออัปโหลด อย่างใดอย่างหนึ่ง');
      if(upload&&(!upload.size||upload.size>50*1024*1024))throw Error('ไฟล์ต้องมีข้อมูลและไม่เกิน 50 MB');
      if(!await opts.confirmCorrection(b))return;
      if(!sameActor()||!canManage(opts.role()))return;
-     await action(async()=>{await (upload?opts.uploadCorrection(b,upload):opts.correct(b));selected.add(b.fileId);editor=null;upload=null;});
-    }catch(e){error=e.message;draw();}
+     let receipt;
+     await action(async()=>{receipt=await (upload?opts.uploadCorrection(b,upload):opts.correct(b));if(receipt?.source_file_id!==b.fileId||Number(receipt.revision)!==b.expectedRevision+1)throw Error('ยังไม่ได้รับคำยืนยันเวอร์ชันที่บันทึก โหลดประวัติไฟล์ก่อนลองซ้ำ');selected.add(b.fileId);editor=null;upload=null;},()=>{reviewing=correctionNoticeHtml(receipt,runState);});
+    }catch(e){error=e.message;draw();}finally{correctionPending=false;}
    };
   }
-  async function action(fn){busy=true;error='';draw();try{await fn();await load();opts.onUpdated?.();}catch(e){error=e.message;}finally{busy=false;draw();}}
-  async function load(){try{const result=await opts.load(opts.company,opts.date);if(!alive||!sameActor())return;runState=result;files=result.files;hold=result.hold;manualOnly=!!result.manualOnly;selected=initialSelection(files,opts.company,opts.date,selectionLoaded?selected:null);selectionLoaded=true;error='';if(opts.initialFileId&&!initialOpened){initialOpened=true;const file=files.find(f=>f.id===opts.initialFileId);if(file)edit(file);}}catch(e){runState=null;error=e.message;}draw();}
+  async function action(fn,afterLoad){busy=true;error='';draw();try{await fn();await load();if(!alive||!sameActor())return;afterLoad?.();opts.onUpdated?.();}catch(e){error=e.message;}finally{busy=false;draw();}}
+  async function load(){try{const result=await opts.load(opts.company,opts.date);if(!alive||!sameActor())return;runState=result;files=result.files;hold=result.hold;manualOnly=!!result.manualOnly;selected=initialSelection(files,opts.company,opts.date,selectionLoaded?selected:null);selectionLoaded=true;error='';if(opts.initialFileId&&!initialOpened){initialOpened=true;const file=files.find(f=>f.id===opts.initialFileId);if(file){edit(file);return;}}}catch(e){runState=null;error=e.message;}draw();}
   draw();load();return()=>{alive=false;};
  }
  root.FileRunManagement={mount,canManage,canReparse,validateCorrection,runNotice,noticeHtml,preflightHtml,fieldGuideHtml,confirmAction,selectionSummary,initialSelection};if(typeof module!=='undefined')module.exports=root.FileRunManagement;
