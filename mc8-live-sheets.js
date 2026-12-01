@@ -671,6 +671,12 @@
       remaining.get(key).rows.push(row);
     }
     const result=[...groups,...remaining.values()];
+    const celoxPending=result.find(group=>group.labelHint&&group.account==='CELOX'&&group.direction==='withdraw');
+    const celoxDeposit=groups.find(group=>group.rows.some(row=>row.company==='3XB'&&row.account==='CELOX'&&directionOf(row.direction)==='deposit'));
+    if(celoxPending&&celoxDeposit){
+      result.splice(result.indexOf(celoxPending),1);
+      result.splice(result.indexOf(celoxDeposit),0,celoxPending);
+    }
     return rows.length&&isSys123(rows[0].company)?result.sort((a,b)=>a.account.localeCompare(b.account,'th')||((a.direction==='withdraw'?0:1)-(b.direction==='withdraw'?0:1))):result;
   }
   function isExcludedAccountSheetRow(row){

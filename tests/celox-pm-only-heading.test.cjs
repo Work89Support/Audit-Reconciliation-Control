@@ -14,6 +14,7 @@ const pending={id:'pending-withdrawal',code:'PENDING-1',company,business_date:da
   const before=JSON.stringify(data),rows=api.rowsOf(data,company),rowBefore=JSON.stringify(rows),totals=api.summarize(rows);
   const groups=api.accountReviewGroups(rows),withdrawal=groups.find(g=>g.key==='unassigned-pm:CELOX:withdraw');
   assert.equal(withdrawal.label,label);assert.equal(withdrawal.labelHint,'STM/PM รอ BO');
+  assert.equal(groups.indexOf(withdrawal)+1,groups.findIndex(g=>g.rows.some(r=>r.isPair&&r.direction==='deposit')),'withdrawal is adjacent to CELOX deposit without merging the rows');
   assert.equal(withdrawal.rows.length,1);assert.equal(withdrawal.rows[0].boAmount,null);assert.equal(withdrawal.rows[0].pmAmount,300);
   assert.equal(withdrawal.rows[0].case.id,pending.id);assert.equal(withdrawal.rows[0].case.status,'pending_next_day');
   assert.deepEqual(api.filter(rows,'all','all','all',withdrawal.key),withdrawal.rows);
