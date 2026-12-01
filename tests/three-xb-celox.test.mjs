@@ -34,12 +34,12 @@ const depositRows = [[
 const withdrawRows = [[
   'id', 'amount', 'provider', 'status', 'requestTime', 'fee', 'systemRef',
   'systemOrderNo', 'transactionId', 'bankCode', 'bankAccountNo',
-  'bankAccountName', 'updateTime', 'gatewayId', 'site', '_id',
+  'bankAccountName', 'updateTime', 'gatewayId', 'site', '_id', 'transferredAmount',
   'submitStatus', 'paymentMethods', 'gateway.name', 'gateway.id',
 ], [
   'celox-withdraw-1', 100, 'celox', 'SUCCESSED', '2026-11-09 16:37:00', 0,
   '', '', 'bo-withdraw-1', 'KBANK', '0000000000', '',
-  '2026-11-09 16:38:29', '', '', 'provider-withdraw-1', '', '', '', '',
+  '2026-11-09 16:38:29', '', '', 'provider-withdraw-1', 100, '', '', '', '',
 ]];
 const deposit = Formats.parse('3X_PM_CELOX_D_2026-11-09.csv', depositRows, '2026-11-09').records;
 const withdraw = Formats.parse('3X_PM_CELOX_W_2026-11-09.csv', withdrawRows, '2026-11-09').records;
@@ -50,7 +50,7 @@ assert.equal(withdraw[0].account, 'CELOX');
 assert.equal(deposit[0].timeColumn, 'paymentTime');
 assert.equal(withdraw[0].timeColumn, 'updateTime');
 assert.equal(deposit[0].amountColumn, 'realAmount');
-assert.equal(withdraw[0].amountColumn, 'amount');
+assert.equal(withdraw[0].amountColumn, 'transferredAmount');
 assert.equal(deposit[0].amount, 200);
 assert.equal(withdraw[0].amount, 100);
 assert.equal(deposit[0].memberCode, 'user-deposit');
@@ -85,7 +85,7 @@ const workflow = JSON.parse(fs.readFileSync(new URL('../n8n/audit-mail-ingest.js
 const worker = JSON.parse(fs.readFileSync(new URL('../n8n/audit-headless-worker.json', import.meta.url), 'utf8'));
 const normalizeNode = worker.nodes.find(node => node.name === 'แปลงรายการเป็นมาตรฐาน');
 const matcherNode = worker.nodes.find(node => node.name === 'กระทบยอดและสร้าง Exception');
-assert.match(normalizeNode.parameters.jsCode, /1\.9\.100-mr9-monopay/);
+assert.ok(normalizeNode.parameters.jsCode.includes('const celoxWithdrawal = subco === "3XB"'));
 assert.match(normalizeNode.parameters.jsCode, /CELOX withdrawal:|CELOX withdrawals use transactionId/);
 assert.match(matcherNode.parameters.jsCode, /celoxIdentityMatches/);
 assert.equal(Formats.canonicalPm('123PAY'), '12PAY');

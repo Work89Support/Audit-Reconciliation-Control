@@ -610,8 +610,10 @@ const Formats = (() => {
         || (provRaw ? provRaw.toUpperCase() : "PM");
       // CELOX withdrawals use transactionId as the BO transaction code.
       // Column A `id` is a provider order identifier, not BO column `รหัส`.
+      const celoxTransactionId = provider === "CELOX"
+        ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1") : transactionId;
       const reconcileRef = ["CELOX", "MONOPAY", "CATPAY", "JINLIPAY"].includes(provider) && dir === "withdraw"
-        ? transactionId : transactionRef;
+        ? celoxTransactionId : transactionRef;
       const subco = normalizeCompany((meta && meta.subco) || company);
       if (XB_COMPANIES.has(subco) && provider === "ANT") {
         return drop("ANT/anypay: รอตรวจไฟล์ตัวอย่างเพื่อยืนยันช่องยอดและเวลา PM (ยังไม่ปิดเคสอัตโนมัติ)"), null;
@@ -630,10 +632,11 @@ const Formats = (() => {
           : "Provider นอกขอบเขต Audit เครือ XB (ใช้ AT/AZ/CP/M/CYBER/12PAY และ LOCALPAY/CELOX เฉพาะ 3XB และ MONOPAY เฉพาะ MR9)"), null;
       }
       const xbPolicy = XB_COMPANIES.has(subco) && (xbProviders.includes(provider) || threeXbOnlyProvider || mr9OnlyProvider);
+      const celoxWithdrawal = subco === "3XB" && provider === "CELOX" && dir === "withdraw";
       const partial = ["partial", "success-partial"].includes(status);
       // Partial payouts are a provider rule, not a company/date exception.
       // Unsupported partials must not pass the worker's "no successful rows" gate.
-      if (partial && (dir !== "withdraw" || !["AUTOPEER", "MYPAY"].includes(provider))) {
+      if (partial && (dir !== "withdraw" || !["AUTOPEER", "MYPAY"].includes(provider) && !celoxWithdrawal)) {
         return drop("PARTIAL ต้องตรวจรูปแบบ Provider/ประเภทก่อน"), null;
       }
       // COREPAY/CP2 deposit exports used by 7M keep newly received rows as
@@ -661,6 +664,9 @@ const Formats = (() => {
         }
       }
       const settlement = stamp(timeSource.value);
+      if (celoxWithdrawal && (!settlement || !String(celoxTransactionId).trim())) {
+        throw new Error(`CELOX ถอน แถว ${i + 1}: ต้องมี transactionId และ updateTime ที่ถูกต้อง`);
+      }
       const requestSource = firstValue(f, r, ["requestTime", "วันที่ทำรายการ", "วันเวลาทำรายการ", "เวลาทำรายการ", "createdAt", "createTime"]);
       const request = stamp(requestSource.value);
       const sevenMCpWithdraw = ["7M", "UFABET7M"].includes(subco) && provider === "COREPAY" && dir === "withdraw";
@@ -671,7 +677,7 @@ const Formats = (() => {
       // provider settlement clock for matching, retain both clocks, and mark
       // the physical row as cross-day evidence.
       const xbNextDaySettlement = !!(xbPolicy && request && settlement
-        && request.sec >= 23 * 3600
+        && (request.sec >= 23 * 3600 || celoxWithdrawal)
         && Date.parse(settlement.date + "T00:00:00Z") - Date.parse(request.date + "T00:00:00Z") === 86400000);
       // Scope this correction to 7M CP withdrawals. Request day owns the
       // transaction; a later success timestamp remains separate evidence.
@@ -691,6 +697,9 @@ const Formats = (() => {
         && Number.isSafeInteger(Math.round(paidCents))
         && Math.round(paidCents) > 0
         && centNoise <= Math.min(0.000001, Math.max(1, Math.abs(paidCents)) * Number.EPSILON * 8);
+      if (celoxWithdrawal && (!validPaid || !String(valExact(f, r, "transferredAmount")).trim())) {
+        throw new Error(`CELOX ถอน แถว ${i + 1}: transferredAmount ต้องเป็นยอดจ่ายจริงที่ถูกต้อง ห้ามใช้ amount แทน`);
+      }
       if (partial && !validPaid) {
         return drop("PARTIAL ไม่มียอดจ่ายจริงที่ตรวจสอบได้"), null;
       }
@@ -705,7 +714,7 @@ const Formats = (() => {
         : dir === "withdraw"
           ? ["transferredAmount", "ยอดโอนจริง", "จำนวนเงินถอน", "P2P จ่าย", "p2pจ่าย", "โอนจริง", "จำนวนเงิน", "รวมหักเงิน", "amount"]
           : ["โอนจริง", "จำนวนที่ได้รับ", "จำนวนเงินฝาก", "จำนวนเงิน", "amount", "สร้างฝาก", "realAmount"];
-      const xbAmountColumn = dir === "deposit" ? "realAmount" : ["AUTOPEER", "MYPAY"].includes(provider) ? "transferredAmount" : "amount";
+      const xbAmountColumn = dir === "deposit" ? "realAmount" : ["AUTOPEER", "MYPAY"].includes(provider) || celoxWithdrawal ? "transferredAmount" : "amount";
       const amountSource = xbPolicy
         ? firstValue(f, r, [xbAmountColumn])
         : firstValue(f, r, amountCandidates);
@@ -755,7 +764,7 @@ const Formats = (() => {
         ref: reconcileRef,
         sourceId,
         transactionRef: reconcileRef,
-        transactionId,
+        transactionId: celoxTransactionId,
         providerRef,
         status,
         partial,
