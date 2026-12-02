@@ -560,6 +560,41 @@ const ktbNextDay = await P.parseText("AT4_STM_KTB_เบญจพร_D_2026-09-2
 eq("KTB next-day: เก็บรายการวันที่ถัดไปเป็น candidate", ktbNextDay.records[0]?.ktbNextDayCandidateOnly, true);
 eq("KTB next-day: คงวันที่ธนาคารจริงไว้", ktbNextDay.records[0]?.date, "2026-09-29");
 
+/* ---- KTB logo is an image; identify the owner from its legal footer ---- */
+const KTB_FOOTER = `
+รายการเดินบัญชี
+รายการบัญชีระหว่างวันที่ 01/10/69 ถึง 31/10/69
+วันที่ส่งคำขอ 02/10/69
+ชื่อบัญชี ผู้ทดสอบ ประเภทบัญชี ออมทรัพย์
+เลขที่บัญชี 6060748201 รหัสสาขา 606
+วันที่/เวลา รายการ รายละเอียด/หมายเลขเช็ค รายการถอน รายการฝาก ยอดเงินคงเหลือ สาขา
+01/10/69 โอนเงินออก (IORSWT) 014-0000000001 11.30 129.23 606
+18:39
+01/10/69 โอนเงินออก (IORSWT) 004-0000000002 8.00 121.23 606
+18:59
+จำนวนหน้าทั้งหมด 1 C/F
+รายการถอนทั้งหมด 2 19.30
+รายการฝากทั้งหมด 0 0.00
+บริษัท ธนาคารกรุงไทย จำกัด มหาชน
+เลขที่ 35 ถนนสุขุมวิท
+หน้า 1/1
+`;
+const ktbFooter = await P.parse('AT4_STM_KTB_TEST_W_2026-10-01.pdf', toPages(KTB_FOOTER), '2026-10-01');
+const ktbFooterText = await P.parseText('AT4_STM_KTB_TEST_W_2026-10-01.pdf', KTB_FOOTER, '2026-10-01');
+for (const [route,result] of [['positioned',ktbFooter],['native text',ktbFooterText]]) {
+  eq(`KTB footer ${route}: bank`,result.header.bank,'KTB');
+  eq(`KTB footer ${route}: account`,result.header.account,'6060748201');
+  eq(`KTB footer ${route}: complete`,result.quality.complete,true);
+  eq(`KTB footer ${route}: two real withdrawals`,result.records.length,2);
+  eq(`KTB footer ${route}: total`,result.records.reduce((sum,row)=>sum+row.amount,0),19.3);
+  eq(`KTB footer ${route}: dates/times/directions`,result.records.map(row=>`${row.date}|${row.sec}|${row.direction}|${row.amount}`).join(';'),'2026-10-01|67140|withdraw|11.3;2026-10-01|68340|withdraw|8');
+  eq(`KTB footer ${route}: source page/line retained`,result.records.every(row=>row.page===1 && row.sourceLine>0),true);
+}
+eq('KTB footer: filename alone cannot assert bank',P.header(toPages(KTB_FOOTER.replace('บริษัท ธนาคารกรุงไทย จำกัด มหาชน',''))).bank,null);
+eq('KTB footer: counterparty mention cannot assert bank',P.header(toPages(KTB_FOOTER.replace('บริษัท ธนาคารกรุงไทย จำกัด มหาชน','โอนให้ บริษัท ธนาคารกรุงไทย จำกัด มหาชน'))).bank,null);
+eq('KTB footer: require statement columns',P.header(toPages(KTB_FOOTER.replace('รายการถอน รายการฝาก ยอดเงินคงเหลือ','ยอดรายการ ยอดคงเหลือ'))).bank,null);
+eq('KTB footer: identified owner heading wins',P.header(toPages('ธนาคารกสิกรไทย\n'+KTB_FOOTER)).bank,'KBANK');
+
 /* ---- KTB ไม่มีเวลา: เก็บเป็นหลักฐาน แต่ quality ต้องหยุดอัตโนมัติ ---- */
 const KTB_NT = `
 บริษัท ธนาคารกรุงไทย จำกัด มหาชน
