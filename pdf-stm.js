@@ -104,6 +104,11 @@ const PdfStm = (() => {
     // Some BAY exports print the bank legal name only in the footer. Use this
     // fallback only after no owner brand was found in the heading.
     else if (/ธนาคารกรุงศรีอยุธยา|BANK OF AYUDHYA/i.test(blob)) bank = "BAY";
+    // PDFium can rasterize the KTB logo while retaining the legal-name footer.
+    // Require its standalone legal name and statement columns, never a bank
+    // mentioned in a transfer description or the filename alone.
+    else if (/^(?:บริษัท\s+)?ธนาคารกรุงไทย\s+จำกัด\s*\(?มหาชน\)?\s*$/m.test(blob)
+      && /รายการถอน/.test(heading) && /รายการฝาก/.test(heading) && /ยอดเงินคงเหลือ/.test(heading)) bank = "KTB";
     /* TrueMoney Wallet: หัวข้อ "ใบแสดงรายการ / Statement of Account" + คอลัมน์ เงินเข้า/เงินออก + ยอดคงเหลือ (เลขบัญชี = เบอร์มือถือ) */
     else if (/เงินเข้า/.test(blob) && /เงินออก/.test(blob) && /ยอดคงเหลือ/.test(blob)) bank = "TMN";
 
