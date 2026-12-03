@@ -810,6 +810,9 @@ const PdfStm = (() => {
   function applyDirection(rows, bank) {
     let prevBal = null;
     rows.forEach((r, i) => {
+      // A dated B/F is source evidence for the first movement, not a movement
+      // itself. The quality gate below verifies its date, delta and direction.
+      if (bank === 'BBL' && prevBal === null && Number.isFinite(r.bblOpeningBalance?.balance)) prevBal = r.bblOpeningBalance.balance;
       const scbCode = String(r.code || "").toUpperCase();
       let dir = bank === "SCB" ? ({ X1: "deposit", X2: "withdraw", XB: "adjustment" }[scbCode] || null) : null;
       if (bank === "BAY" && r.bayColumns) dir = r.direction;
@@ -893,6 +896,7 @@ const PdfStm = (() => {
   function parseBbl(pages) {
     const rows = [];
     pages.forEach((lines, pageIndex) => {
+      let opening = null;
       lines.forEach((l, lineIndex) => {
         const t = l.text;
         if (!/^\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(t)) return;
@@ -901,7 +905,11 @@ const PdfStm = (() => {
         // Never silently take the last two amounts from several collapsed
         // transactions. An incomplete/unknown layout must remain unread.
         const dateCount = (t.match(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g) || []).length;
-        if (firstAmtIdx < 1 || amts.length !== 2 || dateCount !== 1) return;
+        if (isBalanceForward(t) && /\bB\/F\b/i.test(t) && amts.length === 1 && dateCount === 1) {
+          opening = { balance:numOf(amts[0].s), date:isoOf(t), page:pageIndex+1, sourceLine:lineIndex+1, raw:t, ...(opening?{ambiguous:true}:{}) };
+          return;
+        }
+        if (firstAmtIdx < 1 || amts.length !== 2 || dateCount !== 1) { opening = null; return; }
         const particulars = l.items.slice(1, firstAmtIdx).map((it) => it.s).join(" ").trim();
         const via = (l.items[l.items.length - 1] || {}).s || "";
         rows.push({
@@ -916,7 +924,9 @@ const PdfStm = (() => {
           balance: numOf(amts[amts.length - 1].s),
           desc: (particulars + " " + via).trim(),
           raw: t,
+          ...(opening ? {bblOpeningBalance:opening} : {}),
         });
+        opening = null;
       });
     });
     return rows;
@@ -1296,6 +1306,19 @@ const PdfStm = (() => {
       }
       return invalid;
     });
+    if (head.bank === 'BBL') rows.forEach((row, i) => {
+      const opening = row.bblOpeningBalance;
+      if (!opening) return;
+      const delta = row.balance - opening.balance;
+      const directionMatches = row.direction === 'deposit' ? delta > 0 : row.direction === 'withdraw' ? delta < 0 : false;
+      const previous = rows[i-1];
+      if (opening.ambiguous || !opening.date || !row.date || opening.date > row.date
+        || !Number.isFinite(opening.balance) || !Number.isFinite(row.balance) || !Number.isFinite(row.amount)
+        || Math.abs(Math.abs(delta)-row.amount) >= 0.01 || !directionMatches
+        || (previous && (!Number.isFinite(previous.balance) || Math.abs(previous.balance-opening.balance) >= 0.01))) {
+        invalidRows.push({...row,continuityError:true});
+      }
+    });
     if (head.bank === "SCB" && rows.some((r) => r.ocrMissingColumns)) {
       for (let i = 1; i < rows.length; i++) {
         const prev = rows[i - 1];
@@ -1419,6 +1442,7 @@ const PdfStm = (() => {
         minutePrecision: true, // statement ให้เวลาแค่ HH:MM
         noTime: !!r.noTime, // BBL ไม่มีคอลัมน์เวลา — engine ผ่อนกรอบเวลาเป็นทั้งวัน
         ...(['BBL', 'KTB', 'BAY'].includes(head.bank) ? {page:r.page,sourceLine:r.sourceLine} : {}),
+        ...(head.bank==='BBL' && r.bblOpeningBalance ? {bblOpeningBalance:r.bblOpeningBalance} : {}),
         internalTransferHint: !!r.internalTransferHint,
         ocrWalletScreenshot: !!r.ocrWalletScreenshot,
         ocrDateCandidateOnly,
