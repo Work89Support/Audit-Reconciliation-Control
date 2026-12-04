@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+global.FinanceReport=require('../finance-report.js');const F=global.FinanceReport,B=require('../finance-bo-analysis.js'),I=require('../damage-summary-image.js');
+assert.equal(F.periodLabel('2026-11-29','2026-12-03'),'2026-11-29 00:00 ถึง 2026-12-03 23:59 น. (เวลาไทย)');
+assert.throws(()=>F.periodLabel('2026-02-30','2026-03-01'));
+const rows=[{id:'a',company:'SK8',date:'2026-12-01',time:'23:59:00',amount:139,cause:'[damage:v2:employee] private name',employee:'PRIVATE EMPLOYEE',collectionReady:true,collection:{approved_amount:139,paid_amount:39}},{id:'b',company:'3XB',date:'2026-12-02',amount:100,cause:'[damage:v2:pm] private note'},{id:'c',company:'SK8',date:'2026-12-02',amount:0,cause:'[damage:v2:employee] [process_error:v1] no loss'}];
+const meta={from:'2026-12-01',to:'2026-12-03',scope:'ทุกบริษัทตามสิทธิ์',companies:['SK8','3XB','AT4'],filters:'ทุกประเภท',readAt:'4 ธ.ค. 2026 10:00 (เวลาไทย)',exportedAt:'4 ธ.ค. 2026 10:01 (เวลาไทย)'};
+const m=I.model(rows,meta);assert.equal(m.summary.total,239);assert.equal(m.count,3);assert.equal(m.financial,2);assert.equal(m.observations,1);assert.equal(m.paid,39);assert.equal(m.net,100);assert.equal(m.pending,1);assert.equal(m.companies.length,3);assert.equal(m.companies.find(c=>c.company==='AT4').amount,0);
+assert.match(m.analysis.join(' '),/มีเวลา 1\/3/);assert.match(m.analysis.join(' '),/รอยืนยัน 1/);
+const svg=I.svg(m);for(const text of ['2026-12-01 00:00','2026-12-03 23:59','23:59:00','239.00','39.00','ทุกบริษัท','10:01'])assert.ok(svg.includes(text),text);
+assert.doesNotMatch(svg,/PRIVATE EMPLOYEE|private note|private name|foreignObject|<image|<script|NaN|Infinity/);
+assert.throws(()=>I.model([...rows,rows[0]],meta),/รหัส/);assert.throws(()=>I.model([{...rows[2],amount:50}],meta),/0 บาท/);assert.throws(()=>I.model([{...rows[0],amount:null}],meta),/ยอด/);
+const empty=I.model([],meta);assert.match(empty.analysis.join(' '),/ไม่พบรายการ/);assert.equal(empty.count,0);
+const escaped=I.svg(I.model(rows,{...meta,filters:'<script>&bad'}));assert.match(escaped,/&lt;script&gt;&amp;bad/);
+const dates=['2026-12-01','2026-12-02'],boRows=dates.map(date=>({scopeKey:'SK8|'+date,company:'SK8',date,deposit:100,withdraw:40,count:2,deposits:1,withdrawals:1,identified_rows:0,complete:true,user_complete:false,source_mode:'bo_source_report',hours:[{hour:23,count:2}]}));
+const d={companies:['SK8','AT4'],boRows,from:dates[0],to:dates[1],previous:{from:'2026-11-29',to:'2026-11-30',rows:[]},bo:{rows:boRows},equalDays:true,analysisMode:'range'};
+const v=B.view(d,'overview');assert.match(v.html,/ข้อมูลยังไม่ครบ/);assert.match(v.analysis.join(' '),/ยังสรุป %/);assert.match(v.analysis.join(' '),/23:00–23:59/);assert.ok(v.lines.some(l=>l.includes('23:00–23:59')),'PNG includes same analysis');assert.equal(v.model.company.length,2);assert.equal(v.model.company.find(c=>c.company==='AT4').deposit,null);
+const ui=fs.readFileSync('finance-executive.js','utf8');assert.doesNotMatch(ui,/company=scope\[0\]/);assert.match(ui,/F.periodLabel/);assert.match(ui,/ReportPng.fromSvg/);
+// Browser-independent rendering contract: enforce memory bounds and release object URLs.
+async function raster(width,height){let revoked=0,canvas;const env={Blob,setTimeout,clearTimeout,URL:{createObjectURL:()=> 'blob:qa',revokeObjectURL:()=>revoked++},Image:class{constructor(){this.naturalWidth=width;this.naturalHeight=height;}set src(v){if(v)queueMicrotask(()=>this.onload());}},document:{fonts:{ready:Promise.resolve()},createElement:()=>canvas={width:0,height:0,getContext:()=>({fillRect(){},drawImage(){}}),toBlob:fn=>fn(new Blob(['png'],{type:'image/png'}))}}};
+vm.runInNewContext(fs.readFileSync('report-png.js','utf8'),env);let error;try{const blob=await env.ReportPng.fromSvg('<svg/>');assert.equal(blob.type,'image/png');assert.equal(canvas.width,0);}catch(e){error=e;}assert.equal(revoked,1);return error;}
+(async()=>{assert.equal(await raster(1400,2000),undefined);assert.match((await raster(1400,40000)).message,/รายงานยาว/);console.log('PASS report PNG: date and time scope, exact totals, pending-not-zero, all authorized companies, partial analysis, masked SVG, canvas limits and cleanup');})().catch(e=>{console.error(e);process.exitCode=1;});
