@@ -1,0 +1,80 @@
+/* Supplementary persisted evidence only. This module never matches or writes cases. */
+(function(root){
+ 'use strict';
+ const direction=v=>v==='ฝาก'||v==='deposit'?'deposit':v==='ถอน'||v==='withdraw'?'withdraw':'';
+ const digits=v=>String(v??'').replace(/\D/g,'');
+ const cents=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Math.round(Number(v)*100):null;
+ const sourceKey=(id,row)=>`${id}|${row}`;
+ const scopeKey=(company,account,dir)=>[company,digits(account),direction(dir)].join('|');
+ function evidence(data,company){
+  const payload=data?.lateBbl;
+  if(!payload)return {files:[],records:[],items:[],error:data?.lateBblError||''};
+  if(!Array.isArray(payload.files)||!Array.isArray(payload.items)||!Array.isArray(payload.issues||[])
+   ||payload.read_only!==true||payload.company!==company||payload.business_date!==data.run?.business_date
+   ||(payload.run_id||null)!==(data.run?.id||null)
+   ||(payload.primary_id||null)!==(data.primaryResult?.id||null))
+   return {files:[],records:[],items:[],error:'ขอบเขตหลักฐาน BBL ไม่ตรงกับผลหลัก กรุณาโหลดใหม่'};
+  const records=[],seen=new Set(),files=[];
+  for(const file of payload.files||[]){
+   if(file.company!==company||file.business_date!==payload.business_date||!file.id
+    ||!['completed','review'].includes(file.outcome)||!Array.isArray(file.rows)
+    ||Number(file.row_count)!==file.rows.length)
+    return {files:[],records:[],items:[],error:'หลักฐาน BBL อ่านไม่ครบ กรุณาตรวจไฟล์ต้นฉบับ'};
+   for(const row of file.rows){
+    const key=sourceKey(file.id,row.rowNo),amount=cents(row.amount);
+    if(seen.has(key)||!Number.isInteger(Number(row.rowNo))||Number(row.rowNo)<1
+     ||row.bank!=='BBL'||row.date!==payload.business_date||(row.company&&row.company!==company)
+     ||!/^\d{6,}$/.test(String(row.account||''))||!direction(row.direction)
+     ||amount===null||amount<0||!String(row.raw||'').trim())
+     return {files:[],records:[],items:[],error:'แถวหลักฐาน BBL ไม่ครบหรือขัดกัน กรุณาตรวจต้นฉบับ'};
+    seen.add(key);records.push({key,file,row});
+   }
+   files.push(file);
+  }
+  return {files,records,items:payload.items||[],error:[data?.lateBblError,...(payload.issues||[]).map(i=>`${i.file_name}: ${i.reason}`)].filter(Boolean).join(' · ')};
+ }
+ function project(data,rows,company){
+  const info=evidence(data,company);
+  if(!info.records.length)return rows;
+  const output=rows.map(row=>({...row})),used=new Set(output.filter(r=>r.pmSource?.fileId).map(r=>sourceKey(r.pmSource.fileId,r.pmSource.row)));
+  const counts=new Map();for(const item of info.items)counts.set(item.exception_id,(counts.get(item.exception_id)||0)+1);
+  const available=new Set(info.records.map(r=>scopeKey(company,r.row.account,r.row.direction)));
+  for(const record of info.records){
+   const {file,row,key}=record;if(used.has(key))continue;
+   const links=info.items.filter(i=>i.source_file_id===file.id&&Number(i.source_row)===Number(row.rowNo)
+    &&cents(i.amount)===cents(row.amount)&&digits(i.account)===row.account&&direction(i.direction)===direction(row.direction)
+    &&i.evidence?.raw===row.raw&&i.evidence?.date===row.date&&cents(i.evidence?.amount)===cents(row.amount));
+   const candidates=links.length===1&&counts.get(links[0].exception_id)===1?output.filter(r=>r.case?.id===links[0].exception_id
+    &&r.case.status==='closed'&&r.case.closure_rule==='late-bbl-exact-open-case-v1'
+    &&r.case.late_bbl_source_file_id===file.id&&r.company===company
+    &&digits(r.case.account||r.account)===row.account&&direction(r.direction)===direction(row.direction)
+    &&cents(r.boAmount)===cents(row.amount)&&!r.pmSource?.fileId):[];
+   const pmSource={fileId:file.id,fileName:file.file_name,row:Number(row.rowNo),date:row.date,
+    amountColumn:'จำนวนเงิน STM',noTime:!!row.noTime,sec:row.noTime?null:row.sec,raw:row.raw,
+    ...(row.page!=null?{page:row.page}:{}),sourceLine:row.sourceLine??Number(row.rowNo),balance:row.balance};
+   const displayed={lateBbl:true,pmAmount:Number(row.amount),pmDate:row.date,
+    pmTime:row.noTime?`${row.date} (ไม่มีเวลา)`:row.date+' '+new Date(Number(row.sec||0)*1000).toISOString().slice(11,19),
+    pm:{bank:'BBL',account:row.custAccount||'',tail:row.tail||'',name:row.custName||row.name||'',reference:row.ref||''},
+    pmSource,pmRaw:row.raw};
+   if(candidates.length===1){
+    Object.assign(candidates[0],displayed,{isPair:true,waiting:false,lateBblResolved:true,
+     reason:[candidates[0].reason,'หลักฐาน BBL เข้าภายหลัง · ผูกกับเคสเดิมที่ปิดแล้ว'].filter(Boolean).join(' · ')});
+   }else{
+    output.push({...displayed,key:`late-bbl-${key}`,company,account:row.account,direction:direction(row.direction),
+     isPair:false,waiting:false,kind:'review',lateBblUnpaired:true,boAmount:null,bo:{},boDate:'',boTime:'',
+     code:`BBL แถว ${row.rowNo}`,exType:'late_bbl_unpaired',
+     reason:'ได้รับ BBL ภายหลัง · แสดงแถวต้นฉบับแยกไว้ ยังไม่มีคู่ BO ที่ยืนยัน'});
+   }
+   used.add(key);
+  }
+  for(const row of output){
+   if(!row.lateBbl&&cents(row.pmAmount)===null&&available.has(scopeKey(row.company,row.account,row.direction))){
+    row.waiting=false;row.lateBblPending=true;
+    row.reason=[row.reason,'ได้รับ BBL แล้ว · ยังไม่มีหลักฐานยืนยันคู่ของ BO แถวนี้'].filter(Boolean).join(' · ');
+   }
+  }
+  return output;
+ }
+ const api={evidence,project,scopeKey};root.LateBblDisplay=api;
+ if(typeof module!=='undefined')module.exports=api;
+})(typeof window==='undefined'?globalThis:window);

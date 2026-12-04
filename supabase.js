@@ -854,9 +854,19 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     return evidence;
   }
 
+  async function readLateBblStatementEvidence(company,date,run){
+    if(!run.id&&!run.primaryResult)return {lateBbl:null,lateBblError:''};
+    try{
+      const lateBbl=await rpc('read_late_bbl_statement_evidence',{p_company:company,p_date:date,p_run_id:run.id||null,p_primary_id:run.primaryResult?.id||null});
+      if(!lateBbl||lateBbl.company!==company||lateBbl.business_date!==date||!Array.isArray(lateBbl.files)||!Array.isArray(lateBbl.items))throw Error('รูปแบบหลักฐาน BBL ไม่ครบ');
+      return {lateBbl,lateBblError:''};
+    }catch(error){return {lateBbl:null,lateBblError:error.message};}
+  }
+
   async function reconciliationOverview(company, date) {
     const run = await matchedEvidence(company, date);
     if (!run) return { run: null, cases: [], complete: true };
+    const lateBblEvidence=readLateBblStatementEvidence(company,date,run);
     if(run.primaryResult){
       const ids=new Set((run.primaryResult.case_set?.items||[]).map(i=>i.exception_id));
       const history=[];let current=[];let caseHistoryDeferred=false;
@@ -873,9 +883,9 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
         current=history.filter(e=>ids.has(e.id));
       }
       const waitingIds=new Set((run.primaryResult.case_set?.items||[]).filter(i=>i.row_kind==='waiting').map(i=>i.exception_id));
-      return {run,cases:ManualPrimary.cases(run.primaryResult,current),caseHistory:history.filter(e=>!ids.has(e.id)),caseHistoryDeferred,waitingHistory:current.filter(e=>waitingIds.has(e.id)),complete:!run.primaryResult.sourceCheckError,confirmations:[],confirmedRechecks:[],primaryResult:run.primaryResult};
+      return {run,cases:ManualPrimary.cases(run.primaryResult,current),caseHistory:history.filter(e=>!ids.has(e.id)),caseHistoryDeferred,waitingHistory:current.filter(e=>waitingIds.has(e.id)),complete:!run.primaryResult.sourceCheckError,confirmations:[],confirmedRechecks:[],primaryResult:run.primaryResult,...await lateBblEvidence};
     }
-    if (!run.id) return {run,cases:[],complete:false};
+    if (!run.id) return {run,cases:[],complete:false,...await lateBblEvidence};
     let confirmedRechecks=[],recheckReportError='';
     try{confirmedRechecks=(await listAccountRechecks(company,date)).filter(q=>q.status==='confirmed');}catch(error){recheckReportError=error.message;}
     let confirmations=[],confirmationError='';
@@ -899,9 +909,9 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     for (let offset = 0; offset < 20000; offset += 500) {
       const page = await json(`/rest/v1/exceptions?run_id=eq.${encodeURIComponent(run.id)}&superseded_by_exception_id=is.null&select=*&order=id.asc&limit=500&offset=${offset}`,{includeHistorical:true,recoverRead:true});
       cases.push(...page);
-      if (page.length < 500) return { run, cases, waitingHistory, waitingHistoryError, complete: true, confirmations, confirmationError,confirmedRechecks,recheckReportError };
+      if (page.length < 500) return { run, cases, waitingHistory, waitingHistoryError, complete: true, confirmations, confirmationError,confirmedRechecks,recheckReportError,...await lateBblEvidence };
     }
-    return { run, cases, waitingHistory, waitingHistoryError, complete: false, confirmations, confirmationError,confirmedRechecks,recheckReportError };
+    return { run, cases, waitingHistory, waitingHistoryError, complete: false, confirmations, confirmationError,confirmedRechecks,recheckReportError,...await lateBblEvidence };
   }
 
   /* ไฟล์ประกอบของเคส = ไฟล์ทั้งหมดที่ใช้สร้าง recon run + ไฟล์ชี้แจงที่จับคู่เคส */
@@ -918,7 +928,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     return json(`/rest/v1/source_files?id=in.(${unique.join(",")})&select=*&order=file_name.asc`);
   }
 
-  const readOnlyCaseRpcs = new Set(['get_my_access','account_review_hold_scopes','account_review_hold_for_case','account_review_hold_continuation_report','case_clarification_instructions','case_clarification_history',
+  const readOnlyCaseRpcs = new Set(['read_late_bbl_statement_evidence','get_my_access','account_review_hold_scopes','account_review_hold_for_case','account_review_hold_continuation_report','case_clarification_instructions','case_clarification_history',
     'read_manual_primary','read_manual_primary_saved','read_manual_primary_case_set','list_account_rechecks','audit_daily_checklist','audit_run_notices','audit_source_inbox_batches','audit_source_exclusion_states','audit_source_exclusion_preview','audit_source_workspace',
     'audit_current_cases_scoped','audit_search_current_cases_scoped']);
   const rpc = (name, body = {}) =>

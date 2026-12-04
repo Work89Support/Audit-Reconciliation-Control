@@ -1,6 +1,7 @@
 /* Read-only Audit workbook view of persisted reconciliation evidence. */
 (function(root){
   'use strict';
+  const lateBblDisplay=root.LateBblDisplay||(typeof require==='function'?require('./late-bbl-display.js'):null);
   const auditPolicy=root.AuditVisiblePolicy||(typeof require==='function'?require('./audit-visible-policy.js'):null);
   const registryCatalog=root.Registry||(typeof require==='function'?require('./registry.js'):null);
   const COMPANIES=Object.freeze(['3XB','MC8','MR9','PS8','UR9','AT4','FR8','SK8','UFABET7M']);
@@ -517,7 +518,7 @@
       for(const key of ['account','tail','bank','name','reference'])if(!String(row.pmDisplay[key]||'').trim())row.pmDisplay[key]=display[key]||'';
       row.pmDisplayRaw=row.pmRaw||display.description;
     }
-    return visibleRows.filter(row=>{
+    return (lateBblDisplay?.project(data,visibleRows,fallbackCompany)||visibleRows).filter(row=>{
       // SK8 commission-request users are not company deposit/withdrawal
       // accounts. Preserve their stored audit history outside these sheets.
       if(row.company==='SK8'&&!['deposit','withdraw'].includes(directionOf(row.direction)))return false;
@@ -702,6 +703,7 @@
     // TMN descriptions repeat across genuine customer transactions. Count
     // their physical source rows, including unmatched cases, before text keys.
     const tmnOrigin=source.fileId?source:row.case?.customer_details?.source_rows?.stm||source;
+    if(side==='pm'&&row.lateBbl&&source.fileId&&source.row!=null)return `src:${source.fileId}:${source.row}`;
     if(side==='pm'&&row.company==='UFABET7M'
       &&['0812792075','0639274201'].includes(String(row.account||'').replace(/\D/g,''))
       &&String(tmnOrigin.fileId||'').trim()
@@ -881,6 +883,9 @@
     return `${h?'ต่าง '+h+' ชั่วโมง ':''}${m?'ต่าง '+m+' นาที ':''}${!h&&!m||s?s+' วินาที':''}`.trim();
   }
   function auditStatus(row,complete=true){
+    if(row.lateBblResolved)return 'ปิดเคสแล้ว · หลักฐาน BBL เข้าภายหลัง';
+    if(row.lateBblUnpaired)return 'ต้องตรวจเพิ่ม · BBL ยังไม่มีคู่ BO ที่ยืนยัน';
+    if(row.lateBblPending)return row.case?.status==='closed'?'ปิดเคสแล้ว · ยังไม่มีคู่ BBL ที่ยืนยัน':'ต้องตรวจเพิ่ม · ได้รับ BBL แล้ว ยังไม่ยืนยันคู่';
     if(row.waiting&&row.case?.status==='closed')return 'ปิดเคสแล้ว · ประวัติเคสเดิม · ไม่มี STM/PM คู่';
     if(row.waiting)return 'ยังไม่มี STM/PM · อ่าน BO แล้ว · ยังไม่กระทบยอด';
     const duplicateWarning=(row.relatedAlerts||[]).some(e=>e.status!=='closed')
@@ -924,7 +929,7 @@
       cellTones:tones.map(tone=>{const cells=[];cells[statusIndex]=tone;return cells;}),
     };
   }
-  function amountDiff(row){if(row.waiting)return '';const pm=cents(row.pmAmount),bo=cents(row.boAmount);return pm===null&&bo===null?'':((pm||0)-(bo||0))/100;}
+  function amountDiff(row){if(row.waiting||row.lateBblUnpaired||row.lateBblPending)return '';const pm=cents(row.pmAmount),bo=cents(row.boAmount);return pm===null&&bo===null?'':((pm||0)-(bo||0))/100;}
   function detail(row,side,key){return (side==='pm'?row.pmDisplay||row.pm:row?.[side])?.[key]??'';}
   function sourceColumns(row){
     const ant=providerOf(row.account)==='ANT';
@@ -943,7 +948,7 @@
     if(row.waiting)return row.reason;
     const s=sourceColumns(row),source=row.pmSource||{},balance=n=>n===null||n===undefined||n===''?'—':Number(n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
     const noTimeContext=source.noTime&&source.fileId
-      ? [`STM ไฟล์ ${source.fileId}`,
+      ? [`STM ไฟล์ ${source.fileName||source.fileId}`,
           `หน้า ${source.page??'ไม่ระบุ'} · แถวต้นฉบับ ${source.sourceLine??source.row??'ไม่ระบุ'}`,
           source.statementOrder!=null?`ลำดับใน Statement ${source.statementOrder}`:'',
           source.balance!=null?`ยอดคงเหลือ ${balance(source.balance)}`:'',
@@ -957,7 +962,7 @@
     const state=row.kind==='closed'?'ปิดเคสแล้ว':row.waiting?'รอ STM/PM':row.kind==='matched'?'คู่สำเร็จ':row.kind==='advisory'?'แจ้งข้อมูล':displayKind(row)==='pending_next_day'?'ค้างรอข้อมูลข้ามวัน':'รอตรวจ';
     const sources=sourceColumns(row);
     const boNote=bo.providerReference||sapanProviderId(bo.note)||sapanProviderId(row.boRaw)||row.boRaw||bo.note||'';
-    return [row.pmTime||'',numeric(row.pmAmount)??'',pm.account||'',pm.tail||'',pm.bank||'',pm.name||pm.user||'',pm.user||'',pm.reference||'',row.pmDisplayRaw||row.pmRaw||pm.note||'',row.boTime||'',numeric(row.boAmount)??'',bo.account||'',bo.tail||'',bo.bank||'',bo.name||bo.user||'',bo.user||'',bo.reference||'',boNote,row.waiting?'BO รอ STM/PM':row.isPair?'จับคู่ได้':'Exception',state,row.code||row.key,row.account||'',thaiDirection(row),secondsBetween(row),sourceCondition(row),row.case?.resolution_note||'',[`STM/PM ${row.pmSource?.row??''}`,`BO ${row.boSource?.row??''}`,row.waiting?'':`เวลา ${sources.time}`,row.waiting?'':`ยอด ${sources.amount}`].filter(v=>v&&!v.endsWith(' ')).join(' · '),amountDiff(row),status];
+    return [row.pmTime||'',numeric(row.pmAmount)??'',pm.account||'',pm.tail||'',pm.bank||'',pm.name||pm.user||'',pm.user||'',pm.reference||'',row.pmDisplayRaw||row.pmRaw||pm.note||'',row.boTime||'',numeric(row.boAmount)??'',bo.account||'',bo.tail||'',bo.bank||'',bo.name||bo.user||'',bo.user||'',bo.reference||'',boNote,row.lateBbl?'หลักฐาน BBL ภายหลัง':row.waiting?'BO รอ STM/PM':row.isPair?'จับคู่ได้':'Exception',state,row.code||row.key,row.account||'',thaiDirection(row),secondsBetween(row),sourceCondition(row),row.case?.resolution_note||'',[`STM/PM ${row.pmSource?.row??''}`,`BO ${row.boSource?.row??''}`,row.waiting?'':`เวลา ${sources.time}`,row.waiting?'':`ยอด ${sources.amount}`].filter(v=>v&&!v.endsWith(' ')).join(' · '),amountDiff(row),status];
   }
   function leftExportValue(header,row){
     const pm=row.pm||{},provider=providerOf(row.account),code=(provider==='AT'?'autopeer':provider==='AZ'?'azpay':provider==='CP'?'corepay':provider==='LP'?'localpay':'mypays24');
@@ -1029,11 +1034,11 @@
       deposit&&{...deposit,name:'LP ฝ',headers:[...deposit.headers]},
     ].filter(Boolean);
   }
-  function waitingStatements(coverage,company){
-    const seen=new Set();
+  function waitingStatements(coverage,company,rows=[]){
+    const seen=new Set(),arrived=new Set(rows.filter(r=>r.lateBbl).map(r=>lateBblDisplay.scopeKey(r.company,r.account,r.direction)));
     return (coverage?.missing||[]).filter(item=>{
       const key=[item.company,item.identity,item.direction].join('|');
-      if(item.kind!=='STM'||item.company!==company||seen.has(key))return false;
+      if(item.kind!=='STM'||item.company!==company||seen.has(key)||arrived.has(lateBblDisplay.scopeKey(company,item.identity,item.direction)))return false;
       seen.add(key);return true;
     }).map(item=>{
       const meta=registryCatalog?.byAccount?.(item.identity)||{};
@@ -1099,11 +1104,13 @@
       const view={name:group.name,headers,rows:data,...exportTones(scoped,complete,ALL_HEADERS.length-1),footerRows:[footer],widths:headers.map(header=>/บัญชีบริษัท|เหตุผล|หมายเหตุ|ต้นฉบับ|สถานะ/.test(header)?38:/เวลา|อ้างอิง|ไฟล์/.test(header)?26:20)};
       sheets.push(company==='3XB'&&borrowed?borrowLayout(view):view);
     }
-    const waiting=waitingStatements(coverage,company);
+    const waiting=waitingStatements(coverage,company,rows);
     if(waiting.length){
       sheets.push({name:'รอ STM',headers:['บัญชี','ประเภท','จำนวน BO','ยอด BO','STM','สถานะ'],rows:waiting.map(item=>[item.label,item.direction==='deposit'?'ฝาก':'ถอน',item.rows,item.amount,'ยังไม่มีข้อมูล','รอ STM · ยังไม่กระทบ']),rowTones:waiting.map(()=> 'warning'),widths:[40,12,16,20,24,32]});
       sheets.find(sheet=>sheet.name==='สรุป').footerRows[0][8]='ยังรอ STM · ห้ามยืนยันปิดงาน';
     }
+    const late=orderedRows.filter(row=>row.lateBbl);
+    if(late.length)sheets.push({name:'หลักฐาน BBL ภายหลัง',headers:['บริษัท','วันที่','ไฟล์ STM','แถวต้นฉบับ','บัญชีบริษัท','ประเภท','ยอด STM','สถานะหลักฐาน','เคสเดิม','รายละเอียดต้นฉบับ'],rows:late.map(row=>[row.company,row.pmDate,row.pmSource.fileName||row.pmSource.fileId,row.pmSource.row,row.account,thaiDirection(row),row.pmAmount,row.lateBblResolved?'ผูกกับเคสเดิมที่ปิดแล้ว':'ยังไม่มีคู่ BO ที่ยืนยัน',row.case?.code||'',row.pmRaw]),widths:[12,16,50,16,24,12,18,38,22,80]});
     if(information)sheets.push(...informationSheets(information,company));
     sheets.forEach(sheet=>{sheet.headerStyle='template';});
     return sheets;
@@ -1269,8 +1276,9 @@
       const waitingSources=new Set(all.filter(row=>row.waiting&&!row.case).map(row=>`${row.boSource?.fileId}|${row.boSource?.row}`));
       // A placeholder is not an account awaiting bank evidence (e.g. affiliate credit).
       const caseRowsToCreate=(data?.sourceBo||[]).filter(row=>waitingSources.has(`${row.boSource.fileId}|${row.boSource.row}`)&&numeric(row.systemAmount)>0&&!/^(?:\s*[-—–]\s*|\s*ไม่ระบุ(?:บัญชี)?\s*|\s*ไม่มีข้อมูล\s*)$/.test(String(row.account||'')));
-      const complete=!!data?.run&&isComplete(all),bySheet=summaries(all,providerNames),supported=all;
-      const waiting=waitingStatements(data?.run?.summary?.bo_first,company);
+      const lateInfo=lateBblDisplay?.evidence(data,company)||{files:[],records:[],error:''},lateError=lateInfo.error;
+      const complete=!!data?.run&&isComplete(all)&&!lateError,bySheet=summaries(all,providerNames),supported=all;
+      const waiting=waitingStatements(data?.run?.summary?.bo_first,company,all);
       const evidence=Array.isArray(data?.run?.summary?.match_evidence)?data.run.summary.match_evidence.length:0,other=all.filter(r=>sheetOf(r)==='OTHER'&&!isStatement(r));
       const rawView=infoSheet|| (sheet==='summary'?{headers:[],rows:[]}:tableView(baseShown,company,date,complete,sheet,root.MC8SheetSchema)),rules=columnFilters[sheet]||{},sort=sortBySheet[sheet]||{index:-1,direction:''};
       const layoutSheet=rawView.templateSheet||sheet;
@@ -1285,7 +1293,7 @@
       const columnTools=sheet==='summary'?'':`<div class="mc8-table-tools"><button type="button" id="mc8-live-fullscreen">${fullscreen?'ออกจากเต็มจอ':'ดูตารางเต็มจอ'}</button><button type="button" id="mc8-live-wrap-text" aria-pressed="${wrapText}">${wrapText?'ย่อข้อความ':'แสดงข้อความทั้งหมด'}</button><details class="mc8-column-picker"><summary>เลือกคอลัมน์ (${visible.length}/${view.headers.length})</summary><div><p>ติ๊กเพื่อแสดงคอลัมน์ เหมือน Hide / Unhide ใน Excel</p><button type="button" id="mc8-live-show-columns">แสดงทั้งหมด</button>${view.headers.map((header,index)=>`<label><input type="checkbox" data-live-column="${index}" ${hidden.has(index)?'':'checked'} ${!hidden.has(index)&&visible.length===1?'disabled':''}> ${letter(index)} · ${esc(header||'คอลัมน์ว่าง')}</label>`).join('')}</div></details>${Object.values(rules).filter(Boolean).length?`<button type="button" id="mc8-live-clear-columns">ล้างฟิลเตอร์ทั้งหมด (${Object.values(rules).filter(Boolean).length})</button>`:''}<span>กดข้อความยาวเพื่อขยายเฉพาะช่อง · กด ▼ ที่หัวคอลัมน์เพื่อกรองและเรียง</span></div>`;
       container.innerHTML=`<section class="mc8-workbook ${fullscreen?'mc8-fullscreen':''} ${wrapText?'mc8-wrap-text':''}" tabindex="-1"><header class="mc8-intro"><div><h2>เอกสารกระทบยอด · ${esc(company)}</h2><p>เลือกชื่อบัญชีตาม BO · เทียบ STM/PM และ BO ในหน้าเดียว · ผลจับคู่เดิมไม่เปลี่ยน · Excel ใช้ชื่อบัญชีตาม BO เช่นเดียวกับหน้านี้</p></div><span class="mc8-pending">${esc(date)}</span></header>
         <p class="mc8-note">อ่านผลรอบงานที่บันทึกไว้เท่านั้น · ไม่รันกติกาใหม่ ไม่ปิดเคส และไม่นำไฟล์ตัวอย่างมาแทนข้อมูลจริง</p>
-        <div class="mc8-filters"><label>บริษัท<select id="mc8-live-company" ${loading?'disabled':''}>${companies.map(c=>`<option value="${c}" ${company===c?'selected':''}>${c}</option>`).join('')}</select></label><label>วันที่ตรวจ<input type="date" id="mc8-live-date" value="${esc(date)}" ${loading?'disabled':''}></label><button id="mc8-live-load" ${loading?'disabled':''}>${loading?'กำลังโหลด…':'โหลดข้อมูลจริง'}</button>${data?.run?`<button id="mc8-live-export" ${auxLoading?'disabled':''}>${auxLoading?'กำลังเตรียม Excel…':'ออก Excel ตามแบบ Audit'}</button>`:''}${company==='MC8'?'<button id="mc8-local-view">เทียบไฟล์ Excel ต้นแบบ MC8</button>':''}</div>
+        <div class="mc8-filters"><label>บริษัท<select id="mc8-live-company" ${loading?'disabled':''}>${companies.map(c=>`<option value="${c}" ${company===c?'selected':''}>${c}</option>`).join('')}</select></label><label>วันที่ตรวจ<input type="date" id="mc8-live-date" value="${esc(date)}" ${loading?'disabled':''}></label><button id="mc8-live-load" ${loading?'disabled':''}>${loading?'กำลังโหลด…':'โหลดข้อมูลจริง'}</button>${data?.run?`<button id="mc8-live-export" ${auxLoading||lateError?'disabled':''}>${auxLoading?'กำลังเตรียม Excel…':'ออก Excel ตามแบบ Audit'}</button>`:''}${company==='MC8'?'<button id="mc8-local-view">เทียบไฟล์ Excel ต้นแบบ MC8</button>':''}</div>
         ${opts.onNextCaseQueue?'<p><button type="button" id="mc8-live-next-cases">ดูคิวเคสถัดไป (อ่านอย่างเดียว)</button></p>':''}
         ${error?`<p role="alert">${esc(error)}</p>`:''}\n        ${data?.run&&auxLoading?'<p role="status" class="mc8-source-note"><b>แสดงผลหลักแล้ว</b> · กำลังเติมไฟล์ต้นทางและชื่อผู้ดำเนินการจาก BO เบื้องหลัง</p>':''}
         ${!data?.primaryResult&&data?.run?.id&&opts.registerBoSourceCases&&caseRowsToCreate.length?`<button type="button" id="mc8-create-bo-cases">เปิดเคส BO รอหลักฐาน (${caseRowsToCreate.length})</button><p>เปิดเฉพาะ BO ที่ยังไม่มีคู่หรือเคส · ไม่บันทึกเป็นความเสียหายและไม่เปลี่ยนสถานะกระทบยอด</p>`:''}
@@ -1293,6 +1301,8 @@
         ${caseReceipt?`<p role="status">${esc(caseReceipt)}</p>`:''}
         ${data?.run&&holdLoading?'<p role="status">กำลังตรวจทะเบียนพักบัญชี…</p>':''}
         ${data?.run&&holdError?`<p role="alert">ยังโหลดเหตุผลพักบัญชีไม่ได้: ${esc(holdError)} · กรุณาโหลดใหม่ก่อนสรุปบัญชีที่พักตรวจ</p>`:''}
+        ${lateError?`<p role="alert">ยังโหลดหลักฐาน BBL ภายหลังไม่ครบ: ${esc(lateError)} · ห้ามตีความช่องว่างเป็นยอดศูนย์ กรุณาโหลดใหม่ก่อนออก Excel</p>`:''}
+        ${lateInfo.records.length?`<section class="mc8-summary mc8-note" role="status"><h3>ได้รับ BBL ภายหลังแล้ว</h3><p>แสดงหลักฐาน ${lateInfo.records.length} รายการ · ผูกกับเคสเดิมที่ปิดแล้ว ${all.filter(r=>r.lateBblResolved).length} รายการ · ยังไม่มีคู่ BO ที่ยืนยัน ${all.filter(r=>r.lateBblUnpaired).length} รายการ</p><p>ผลหลักเดิมคงเดิม · แถวที่ยังไม่มีคู่แสดงแยก ไม่ถือว่าจับคู่แล้ว และไม่สร้างเคสใหม่</p></section>`:''}
         ${waitingStatementPanel(waiting)}
         ${root.AccountRecheck?.reportPanel(data?.confirmedRechecks||[])||''}
 ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผลตรวจมือเป็นผลหลักแล้ว</strong>${root.ManualPrimary.noticeInfo(data.primaryResult)}<p>${data.caseHistoryDeferred?'ประวัติเคสเดิมยังไม่โหลดในหน้านี้ เพื่อให้ผลหลักขนาดใหญ่แสดงได้ · ข้อมูลเดิมยังอยู่ครบ':`เคสเดิม ${(data.caseHistory||[]).length} เคส — คงสถานะเดิมทุกเคส`}</p>${!data.primaryResult.case_set&&opts.onNewCaseSet?`<button id="mc8-new-primary-cases">ทบทวนสร้างเคสชุดใหม่จากผลหลักนี้</button>`:''}${data.caseHistoryDeferred?'':`<details><summary>ประวัติเคสเดิม — ไม่รวมยอดซ้ำในผลหลักใหม่</summary>${(data.caseHistory||[]).map(e=>`<p>${esc(displayedCaseCode(e,company,date))} · ${esc(e.status)} · ${esc(e.account)} <button data-live-case="${esc(e.id)}">ดูเคสเดิม</button></p>`).join('')}</details>`}</section>`:''}
@@ -1335,6 +1345,7 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
       container.onkeydown=event=>{if(event.key==='Escape'&&fullscreen){fullscreen=false;draw();}};
       const exportButton=container.querySelector('#mc8-live-export');if(exportButton)exportButton.onclick=()=>{
         try{
+          if(lateError)throw Error('ยังโหลดหลักฐาน BBL ภายหลังไม่ครบ กรุณาโหลดใหม่ก่อนออก Excel');
           const sheets=buildAuditExportSheets(all,company,date,complete,root.MC8SheetSchema,data?.run?.summary?.bo_first,data?.xbInformation);
           sheets.push(...(root.AccountRecheck?.confirmedSheets(data?.confirmedRechecks||[])||[]));
           if(data?.primaryResult)sheets.push(...root.ManualPrimary.sheets(data.primaryResult));
@@ -1377,8 +1388,8 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
         // file manifest still identifies the exact BO to read for display.
         const primaryFiles=next.primaryResult?.report?.source_files||[];
         const sourceFileIds=[...new Set(primaryFiles.map(item=>item?.file?.id||item?.id).filter(Boolean))];
-        data=next;loading=false;auxLoading=!!(opts.loadFiles&&(next.run?.id||sourceFileIds.length));draw();
-        if(auxLoading){try{files=await opts.loadFiles(next.run?.id||null,sourceFileIds);if(!alive()||g!==generation)return;const operatorErrors=await hydrateBoOperators(next,files,opts.readBoRecords);if(operatorErrors?.length)fileError='อ่านชื่อผู้ดำเนินการไม่ครบ: '+operatorErrors.join(' · ');const bayErrors=await hydrateBayStatementDisplay(next,files,opts.readBayRecords);if(bayErrors?.length)fileError=[fileError,'อ่านรายละเอียด STM BAY ไม่ครบ: '+bayErrors.join(' · ')].filter(Boolean).join(' · ');}catch(e){fileError=`โหลดทะเบียนไฟล์ไม่ได้: ${e.message}`;}}}catch(e){error=e.message;}finally{if(alive()&&g===generation){loading=false;auxLoading=false;draw();}}
+        data=next;files=[...(next.lateBbl?.files||[])];loading=false;auxLoading=!!(opts.loadFiles&&(next.run?.id||sourceFileIds.length));draw();
+        if(auxLoading){try{files=[...new Map([...(await opts.loadFiles(next.run?.id||null,sourceFileIds)),...(next.lateBbl?.files||[])].map(file=>[file.id,file])).values()];if(!alive()||g!==generation)return;const operatorErrors=await hydrateBoOperators(next,files,opts.readBoRecords);if(operatorErrors?.length)fileError='อ่านชื่อผู้ดำเนินการไม่ครบ: '+operatorErrors.join(' · ');const bayErrors=await hydrateBayStatementDisplay(next,files,opts.readBayRecords);if(bayErrors?.length)fileError=[fileError,'อ่านรายละเอียด STM BAY ไม่ครบ: '+bayErrors.join(' · ')].filter(Boolean).join(' · ');}catch(e){fileError=`โหลดทะเบียนไฟล์ไม่ได้: ${e.message}`;}}}catch(e){error=e.message;}finally{if(alive()&&g===generation){loading=false;auxLoading=false;draw();}}
     }
     container.auditRefreshInPlace=async()=>{
       if(!alive())return false;
