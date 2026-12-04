@@ -1,0 +1,11 @@
+# Daily completion: scope the cross-day review to new evidence
+
+The completion trigger previously ran `review_cross_day_backlog(date)` over every company's accepted history. This could exceed the RPC timeout after the run and exceptions had already been saved, leaving the job in `needs_review` and interrupting the dispatcher.
+
+`20261204_scope_finish_cross_day_review.sql` changes only the completion review hook. It calls `review_cross_day_backlog_for_run(uuid)`, validates the completed current run, and considers opportunities introduced by that run. Candidate case dates are unrestricted; original physical and legacy identity checks, accepted-history ambiguity checks, source readiness and one-to-one evidence reservations are retained. Unrelated companies, approved closed cases and protected manual-primary scopes are untouched. The existing global reviewer remains unchanged for the separate evidence-only follow-up.
+
+The first review stage seeds cases from the new run's company, BO date, account, direction and user, then checks all relevant accepted runs for conflicts. Physical BO file ownership prunes runs that could never supply valid proof. The second stage pairs existing cases only when at least one side belongs to the new run. Its materialized case set omits the unused full report JSON to avoid copying large reports once per case.
+
+Deployment does not rerun, promote or close anything by itself. Recovery of a saved run requires checking source/parser readiness, exact company/day, persisted exception count, current job state and closed-case fingerprints, then calling the existing completion function once with that job/run pair. Never retry the whole worker merely to finish a run that is already saved. Continue normal work through dispatcher `UBddGOySmAWzCgTu`, which alone calls worker `hggaOLqKPXB5roGM`.
+
+Validation: `node tests/finish-scoped-cross-day-db.test.mjs /path/to/pglite/dist/index.js` covers old-date cases, historical conflicting proof, duplicate physical rows, unavailable evidence, company isolation, protected scopes, unchanged closed rows, existing-case pairing, idempotency and service-only access. Production validation must first run inside a transaction that rolls back all changes.
