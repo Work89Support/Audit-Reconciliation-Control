@@ -34,3 +34,5 @@ The executive view opens with ALL companies from the existing authorized reporti
 Damage Register has a dedicated Export PNG summary of the currently selected date/company/category/team/person scope, including all matching company/category totals, collection subtotals, pending ledger counts, and observed incident times. It exports aggregate information, without employee/customer names, case notes, or source images. Unknown collection amounts are never presented as full zero totals. Detail rows and evidence remain in the existing Excel/system.
 
 Both image paths render locally with bounded canvas dimensions, font readiness and explicit failure messages. No new reporting permission, database write, reconciliation rule, n8n change, or case transition is introduced.
+
+BO overview/company/day/month/user/quality views now load only BO reports. Risk/staff/Action views load cases and Action only when opened, and hold views load holds only. Tabs wait for their required data before rendering; an unread ledger is never displayed as zero cases. This prevents an unrelated case-report timeout from blocking the all-company BO overview.
