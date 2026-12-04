@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../supabase.js',import.meta.url),'utf8');
+const code=source.slice(source.indexOf('  async function readLateBblStatementEvidence('),source.indexOf('  async function reconciliationOverview('));
+let calls=[],response={company:'AT4',business_date:'2026-10-02',files:[],items:[],read_only:true};
+const ctx={rpc:async(name,body)=>{calls.push({name,body});if(response instanceof Error)throw response;return response;}};vm.createContext(ctx);vm.runInContext(code+';this.read=readLateBblStatementEvidence;',ctx);
+let result=await ctx.read('AT4','2026-10-02',{id:'base-run'});
+assert.equal(calls[0].name,'read_late_bbl_statement_evidence');assert.equal(calls[0].body.p_primary_id,null);assert.equal(result.lateBblError,'');
+await ctx.read('AT4','2026-10-02',{id:'base-run',primaryResult:{id:'accepted'}});assert.equal(calls[1].body.p_primary_id,'accepted');
+const count=calls.length;await ctx.read('AT4','2026-10-02',{id:null});assert.equal(calls.length,count,'no supplemental query without an accepted result');
+response=new Error('network unavailable');result=await ctx.read('AT4','2026-10-02',{id:'base-run'});assert.equal(result.lateBbl,null);assert.match(result.lateBblError,/network unavailable/);
+response={company:'SK8',business_date:'2026-10-02',files:[],items:[]};assert.match((await ctx.read('AT4','2026-10-02',{id:'base-run'})).lateBblError,/ไม่ครบ/);
+assert.match(source,/readOnlyCaseRpcs = new Set\(\['read_late_bbl_statement_evidence'/);
+assert.doesNotMatch(code,/create_|update_|insert|activate_|confirm_|apply_late/);
+console.log('PASS late BBL loader: scoped read-only RPC, accepted auto/manual manifests, visible read failures, and no query without a saved primary.');
