@@ -5536,7 +5536,7 @@ function renderLiveDamage(root) {
     <section class="panel damage-period"><div><h2>สรุปความเสียหายรายเดือน</h2><p class="hint">บริษัทตามตัวกรองด้านบน · ช่วงที่ใช้อยู่ ${h(rangeLabel())} · กันยายน 2569 แสดงตั้งแต่ 15/09 ตามขอบเขตระบบ</p></div><label>เลือกเดือน<input type="month" id="damageMonth" min="2026-09" value="${h(state.filters.from.slice(0,7))}"></label><button class="primary-button sm" id="damageMonthApply">แสดงทั้งเดือน</button><button class="ghost-button sm" id="damageDrillReset">ล้างตัวกรองรายละเอียด</button></section>
     <section class="damage-definition panel">
       <div><p class="eyebrow">ทะเบียนผลตรวจ</p><h2>ความเสียหายจริงและข้อสังเกต 0 บาท</h2><p class="hint">ข้อสังเกตเก็บชื่อ กะ เหตุการณ์ และหลักฐาน แต่ไม่เพิ่มยอดความเสียหายและไม่ส่งเข้าการเงิน · อัปเดตล่าสุด ${h(loadedAt)}</p></div>
-      <div class="inline-actions"><label>ประเภท<select id="damageCategoryFilter"><option value="ALL">ทุกประเภท</option>${Object.entries(DamageSummary.categories).map(([key,label])=>`<option value="${key}" ${liveDamageState.category===key?'selected':''}>${h(label)}</option>`).join('')}</select></label><button class="ghost-button sm" id="damageExportLive">Export Excel</button><button class="ghost-button sm" id="damageRefresh">รีเฟรชข้อมูล</button></div>
+      <div class="inline-actions"><label>ประเภท<select id="damageCategoryFilter"><option value="ALL">ทุกประเภท</option>${Object.entries(DamageSummary.categories).map(([key,label])=>`<option value="${key}" ${liveDamageState.category===key?'selected':''}>${h(label)}</option>`).join('')}</select></label><button class="primary-button sm" id="damageExportPng">Export PNG สรุป</button><button class="ghost-button sm" id="damageExportLive">Export Excel</button><button class="ghost-button sm" id="damageRefresh">รีเฟรชข้อมูล</button></div>
     </section>
     ${liveDamageState.collectionError ? `<div class="alert bad">ยังยืนยันยอดสุทธิไม่ได้: ${h(liveDamageState.collectionError)} · ไม่แสดงเป็นศูนย์และไม่อนุญาตบันทึกเพิ่มจนกว่าจะโหลดสมุดยอดสำเร็จ</div>` : ''}
     <div class="alert">ยอดสุทธิคงเหลือ = ยอดอนุมัติเรียกเก็บ − ยอดโอนคืนที่ตรวจหลักฐานแล้ว · ยึดเดือนที่เกิดเหตุ แม้โอนคืนในเดือนถัดไป · รายการที่ยังไม่อนุมัติไม่ถือว่ายอดเรียกเก็บเป็นศูนย์</div>
@@ -5581,6 +5581,22 @@ function renderLiveDamage(root) {
     renderLiveDamage(root);
   }));
   $("#damageCategoryFilter")?.addEventListener('change', event => { liveDamageState.category=event.target.value; liveDamageState.team=liveDamageState.employee='ALL'; renderLiveDamage(root); });
+  $("#damageExportPng")?.addEventListener('click', async event => {
+    const actor=Sb.authUser()?.id,request=liveDamageState.requestId,category=liveDamageState.category,team=liveDamageState.team,employee=liveDamageState.employee;
+    const current=()=>state.route==='damage'&&Sb.signedIn()&&Sb.authUser()?.id===actor&&key===damageQueryKey()&&request===liveDamageState.requestId&&liveDamageState.ready&&!liveDamageState.loading&&!liveDamageState.error&&category===liveDamageState.category&&team===liveDamageState.team&&employee===liveDamageState.employee&&rows.every(d=>canAccessCompany(d.company));
+    const button=event.currentTarget;button.disabled=true;
+    try {
+      if(!current()||classifiedSummary.issues.length||liveDamageState.collectionError||scopedRows.length>=5000)throw Error('ข้อมูลยังไม่ครบหรือเปลี่ยนไป กรุณาโหลดข้อมูลล่าสุดก่อน Export');
+      const companies=companyMaster().map(c=>c.code).filter(c=>canAccessCompany(c)&&(state.filters.company==='ALL'||c===state.filters.company));
+      const model=DamageSummaryImage.model(rows,{from:state.filters.from,to:state.filters.to,companies,scope:state.filters.company==='ALL'?'ทุกบริษัทตามสิทธิ์':state.filters.company,
+        filters:`ประเภท ${DamageSummary.categories[category]||'ทุกประเภท'} · ทีม ${!team||team==='ALL'?'ทุกทีม':team} · ${!employee||employee==='ALL'?'ผู้เกี่ยวข้องทุกคน':'เฉพาะผู้เกี่ยวข้องที่เลือก'}`,
+        readAt:loadedAt,exportedAt:displayTime(new Date())});
+      const blob=await ReportPng.fromSvg(DamageSummaryImage.svg(model));
+      if(!current())throw Error('ตัวกรอง ข้อมูล หรือผู้ใช้เปลี่ยน ยกเลิกส่งออก กรุณาเลือกใหม่');
+      Exporter.saveBlob(blob,`audit-damage-${state.filters.company}-${state.filters.from}-${state.filters.to}.png`);
+      toast('ส่งออก PNG สรุปตามตัวกรอง พร้อมช่วงวัน เวลา และบทวิเคราะห์แล้ว');
+    }catch(error){toast(error.message,'warn');}finally{button.disabled=false;}
+  });
   $("#damageExportLive")?.addEventListener('click', () => {
     if (classifiedSummary.issues.length || liveDamageState.collectionError || scopedRows.length >= 5000) return toast('ยังสรุปไม่ครบ กรุณาตรวจข้อมูลหรือลดช่วงวันที่ก่อน Export', 'warn');
     exportSheets('confirmed-damages', [

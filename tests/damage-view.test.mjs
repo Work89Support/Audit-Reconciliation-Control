@@ -64,6 +64,20 @@ assert.equal(context.state.filters.from,'2026-10-01');
 assert.equal(context.state.filters.to,'2026-10-31');
 assert.equal(context.rendered,true);
 vm.runInContext('renderLiveDamage(root)',context);
+// Dedicated PNG action exports the same filtered snapshot and rejects mid-export changes.
+vm.runInContext(fs.readFileSync(new URL('../damage-summary-image.js',import.meta.url),'utf8'),context);
+context.state.route='damage';context.displayTime=()=> '2026-12-04 10:00 (เวลาไทย)';
+context.Sb={signedIn:()=>true,authUser:()=>({id:'QA-user'})};
+context.Exporter={saveBlob:(blob,name)=>{context.pngSaved={blob,name};}};
+context.ReportPng={fromSvg:async svg=>{context.pngSvg=svg;return 'QA-png';}};
+vm.runInContext('renderLiveDamage(root)',context);
+await listeners['#damageExportPng:click']({currentTarget:{disabled:false}});
+assert.match(context.pngSaved.name,/2026-10-01-2026-10-31\.png$/);
+assert.match(context.pngSvg,/23:59 น/);
+context.pngSaved=null;context.ReportPng.fromSvg=async()=>{context.liveDamageState.category='employee';return 'QA-png';};
+await listeners['#damageExportPng:click']({currentTarget:{disabled:false}});
+assert.equal(context.pngSaved,null,'Changed filters must cancel PNG before save');
+context.liveDamageState.category='ALL';
 if(process.env.DAMAGE_PREVIEW) {
   context.liveDamageState.rows=[
     {id:'TEST-X1',date:'2026-10-01',company:'MC8',shift:'day',employee:'TNX1',employeeCode:'TNX1',amount:5000,cause:'[damage:v2:employee] ตัวอย่างทดสอบเท่านั้น',exceptionId:'-',collectionReady:true,collection:{category:'employee',party_name:'TNX1',party_code:'TNX1',shift:'day',approved_amount:5000,paid_amount:2000}},

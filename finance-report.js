@@ -8,6 +8,7 @@
  const day=d=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(d))throw Error('วันที่ไม่ถูกต้อง');const t=Date.parse(d+'T00:00:00Z');if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d)throw Error('วันที่ไม่ถูกต้อง');return t;};
  const iso=t=>new Date(t).toISOString().slice(0,10),shift=(d,n)=>iso(day(d)+n*86400000);
  function dates(from,to){const length=(day(to)-day(from))/86400000+1;if(length<1||length>186)throw Error('เลือกช่วง 1–186 วัน');return Array.from({length},(_,i)=>shift(from,i));}
+ function periodLabel(from,to){day(from);day(to);return `${from} 00:00 ถึง ${to} 23:59 น. (เวลาไทย)`;}
  function period(mode,value,from,to,today){
   if(mode==='trend'){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))throw Error('เลือกเดือนสิ้นสุด');if(value>today.slice(0,7))throw Error('เลือกเดือนไม่เกินเดือนปัจจุบัน');const [y,m]=value.split('-').map(Number);from=iso(Date.UTC(y,m-3,1));to=iso(Date.UTC(y,m,0));if(to>=today)to=shift(today,-1);const previousFrom=iso(Date.UTC(y,m-2,1)),previousEnd=iso(Date.UTC(y,m-1,0));return {from,to,previous:{from:previousFrom,to:iso(Math.min(day(previousEnd),day(previousFrom)+(Number(to.slice(8))-1)*86400000))},equalDays:false};}
   if(mode==='month'){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))throw Error('เลือกเดือน');from=value+'-01';const [y,m]=value.split('-').map(Number);to=iso(Date.UTC(y,m,0));if(to>=today)to=shift(today,-1);}
@@ -95,6 +96,6 @@
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.title+' '+c.unit)}"><title>${esc(c.title)}</title>${body}</svg>`;
  }
  function pagination(rows,page){const size=20,pages=Math.max(1,Math.ceil(rows.length/size));page=Math.min(Math.max(1,page),pages);return {rows:rows.slice((page-1)*size,page*size),page,pages,total:rows.length};}
- root.FinanceReport={roles,esc,cents,money,day,dates,shift,period,unique,boSummary,caseData,lossTotals,staffGroups,chartsFor,chartSvg,pagination};
+ root.FinanceReport={roles,esc,cents,money,day,dates,shift,periodLabel,period,unique,boSummary,caseData,lossTotals,staffGroups,chartsFor,chartSvg,pagination};
  if(typeof module!=='undefined')module.exports=root.FinanceReport;
 })(typeof window==='undefined'?globalThis:window);

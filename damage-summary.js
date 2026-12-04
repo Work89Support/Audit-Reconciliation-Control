@@ -113,3 +113,5 @@ const DamageSummary = (() => {
   }
   return { categories, workShifts, teamCodes, classify, encode, encodeDetails, shiftKey, shiftLabel, teamCode, employeeLabel, employeeKey, identityLabel, collectionTotals, monthRange, groupBy, cents, summarize, financeComplete };
 })();
+
+if (typeof module !== 'undefined') module.exports = DamageSummary;

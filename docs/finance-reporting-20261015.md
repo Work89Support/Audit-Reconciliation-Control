@@ -26,3 +26,11 @@ PNG/SVG are constructed from the same filtered report data; staff names are excl
 Run `node tests/finance-report.test.cjs`, `node tests/finance-report-db.test.mjs <PGlite module>`, `npm test`, `npm run test:ui-qa`, `npm run test:damage`. The browser fixture is `tests/finance-executive-harness.html` and must never be presented as live production data. Test filtering, monthly scope, role denial, scope revocation and masked PNG download there; production verification is read-only and must not approve, submit, match or close any real case.
 
 Install `supabase/20261015_finance_reporting.sql` before frontend publication. The migration defines SELECT-only report functions; it does not alter financial records, classifications, cases, employee assignments, existing permissions or worker schedules.
+
+## Report images and visible periods (2026-12-04)
+
+The executive view opens with ALL companies from the existing authorized reporting scope. Date filters and comparisons retain the existing full-day rule (through yesterday); changing them reloads only reports. On-screen analysis and PNG share coverage, highest observed company deposits, comparable prior-period growth when justified, and peak observed hour. Missing data remains partial. Every image identifies the selected incident/transaction date range with Bangkok day boundaries and the read/export times.
+
+Damage Register has a dedicated Export PNG summary of the currently selected date/company/category/team/person scope, including all matching company/category totals, collection subtotals, pending ledger counts, and observed incident times. It exports aggregate information, without employee/customer names, case notes, or source images. Unknown collection amounts are never presented as full zero totals. Detail rows and evidence remain in the existing Excel/system.
+
+Both image paths render locally with bounded canvas dimensions, font readiness and explicit failure messages. No new reporting permission, database write, reconciliation rule, n8n change, or case transition is introduced.
