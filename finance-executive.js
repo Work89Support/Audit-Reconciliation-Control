@@ -48,19 +48,19 @@
     if(company!=='ALL'&&!scope.includes(company))throw Error('ไม่มีสิทธิ์บริษัทที่เลือก');
     const selected=company==='ALL'?scope:[company],range=F.period(mode,month,from,to,ctx.today),boLoaded=reportGroup(tab)==='bo',loadedGroup=reportGroup(tab);
     const tasks=selected.flatMap(c=>reportKinds(tab,!!ctx.holds).filter(kind=>kind!=='bo').map(kind=>({kind,company:c,from:range.from,to:range.to})));
-    if(boLoaded)for(const c of selected)for(const r of [range]){const ds=F.dates(r.from,r.to);for(let i=0;i<ds.length;i+=2)tasks.push({kind:'bo',company:c,from:ds[i],to:ds[Math.min(i+1,ds.length-1)]});}
+    if(boLoaded)for(const c of selected)for(const r of [range]){const ds=F.dates(r.from,r.to);for(const date of ds)tasks.push({kind:'bo',company:c,from:date,to:date});}
     const reports=[],boRows=[],actionRows=[],holdRows=[],holdScopes=[];const comparisonErrors=[],unavailableComparisons=new Set();let index=0,done=0;
     const worker=async()=>{while(index<tasks.length){if(!active()||token!==generation)return;const task=tasks[index++];if(task.optional&&unavailableComparisons.has(task.company)){done++;continue;}let r;try{r=await (task.kind==='bo'?ctx.bo(task.company,task.from,task.to):task.kind==='holds'?ctx.holds(task.company,task.from,task.to):task.kind==='actions'?ctx.actions(task.company,task.to):ctx.cases(task.company,task.from,task.to));}catch(e){if(task.optional){unavailableComparisons.add(task.company);comparisonErrors.push(task.company+' '+task.from+' ถึง '+task.to);done++;continue;}throw Error(`${task.company} · ${task.kind==='bo'?'BO':'ทะเบียนเคส'} · ${task.from} ถึง ${task.to}: ${e.message}`);}
      if(!active()||token!==generation)return;if(!r||r.company!==task.company)throw Error('ผลตอบกลับไม่ตรงบริษัท');
      if(task.kind==='holds'){for(const h of r.items||[]){if(h.company!==task.company||h.date<task.from||h.date>task.to)throw Error('ขอบเขตพักตรวจไม่ตรงสิทธิ์');holdRows.push(h);}for(const h of r.scopes||[]){if(h.company!==task.company||h.business_date>task.to||h.continuous!==true&&h.business_date<task.from)throw Error('ขอบเขตพักตรวจไม่ตรงสิทธิ์');holdScopes.push(h);}}
      else if(task.kind==='cases')reports.push(r);else if(task.kind==='actions'){for(const a of r.items||[]){if(a.company!==task.company||!a.exception_id)throw Error('ขอบเขต Action ไม่ตรงสิทธิ์');actionRows.push(a);}}else for(const d of r.days||[]){if(d.company!==task.company||!F.dates(task.from,task.to).includes(d.date))throw Error('ขอบเขต BO ไม่ตรงคำขอ');boRows.push({...d,scopeKey:d.company+'|'+d.date});}
-     done++;showBusy(`อ่านแล้ว ${done}/${tasks.length} ชุด · อ่านพร้อมกันไม่เกิน 2 คำขอ`);
+     done++;showBusy(`อ่านแล้ว ${done}/${tasks.length} ชุด · อ่านครั้งละ 1 วัน พร้อมกันไม่เกิน 2 คำขอ`);
     }};
     await Promise.all([worker(),worker()]);if(!active()||token!==generation)return;
     // Comparison is optional. A failed prior-period read must not discard the selected period.
     if(boLoaded){
      for(const c of selected){const current=boRows.filter(r=>r.company===c&&r.date>=range.from&&r.date<=range.to),complete=current.length===F.dates(range.from,range.to).length&&current.every(r=>r.complete&&r.deposit!=null&&r.withdraw!=null);
-      if(mode!=='trend'&&complete){const days=F.dates(range.previous.from,range.previous.to);for(let i=0;i<days.length;i+=2)tasks.push({kind:'bo',optional:true,company:c,from:days[i],to:days[Math.min(i+1,days.length-1)]});}
+      if(mode!=='trend'&&complete){const days=F.dates(range.previous.from,range.previous.to);for(const date of days)tasks.push({kind:'bo',optional:true,company:c,from:date,to:date});}
       else if(current.find(r=>r.date===range.from)?.complete)tasks.push({kind:'bo',optional:true,company:c,from:F.shift(range.from,-1),to:F.shift(range.from,-1)});
      }
      await Promise.all([worker(),worker()]);if(!active()||token!==generation)return;
