@@ -1,6 +1,6 @@
 (function(root){
  'use strict';
- const F=root.FinanceReport,A=root.FinanceActions,B=root.FinanceBoAnalysis;
+ const F=root.FinanceReport,A=root.FinanceActions,B=root.FinanceBoAnalysis,I=root.FinanceReportImage;
  const boTabs=['overview','companies','daily','monthly','users','quality'];
  const reportGroup=tab=>boTabs.includes(tab)?'bo':tab==='holds'?'holds':'cases';
  const reportKinds=(tab,hasHolds)=>reportGroup(tab)==='bo'?['bo']:reportGroup(tab)==='holds'?(hasHolds?['holds']:[]):['cases','actions'];
@@ -23,7 +23,7 @@
  }
  async function mount(host,ctx){
   if(!F.roles.includes(ctx.role())){host.innerHTML='<section class="panel" role="alert">ไม่มีสิทธิ์รายงานการเงิน</section>';return;}
-  const actor=ctx.actor(),role=ctx.role();let generation=0,scope=[],data=null,busy=false,disposed=false,tab='overview',page=1,staffGroup='person',currentView=null;
+  const actor=ctx.actor(),role=ctx.role();let generation=0,scope=[],data=null,busy=false,disposed=false,tab='overview',page=1,staffGroup='person',currentView=null,exporting=false;
   let mode='week',month=ctx.today.slice(0,7),from=F.shift(ctx.today,-7),to=F.shift(ctx.today,-1),company='ALL';
   const active=()=>!disposed&&host.isConnected&&ctx.active()&&ctx.actor()===actor&&ctx.role()===role;
   const clear=message=>{generation++;data=null;currentView=null;host.innerHTML=`<section class="panel" role="alert"><h2>ยังแสดงรายงานไม่ได้</h2><p>${F.esc(message)}</p><button data-fin-retry class="primary-button">ตรวจสิทธิ์และลองใหม่</button></section>`;host.querySelector('[data-fin-retry]').onclick=init;};
@@ -48,20 +48,27 @@
     if(company!=='ALL'&&!scope.includes(company))throw Error('ไม่มีสิทธิ์บริษัทที่เลือก');
     const selected=company==='ALL'?scope:[company],range=F.period(mode,month,from,to,ctx.today),boLoaded=reportGroup(tab)==='bo',loadedGroup=reportGroup(tab);
     const tasks=selected.flatMap(c=>reportKinds(tab,!!ctx.holds).filter(kind=>kind!=='bo').map(kind=>({kind,company:c,from:range.from,to:range.to})));
-    if(boLoaded)for(const c of selected)for(const r of mode==='trend'?[range]:[range,range.previous]){const ds=F.dates(r.from,r.to);for(let i=0;i<ds.length;i+=2)tasks.push({kind:'bo',company:c,from:ds[i],to:ds[Math.min(i+1,ds.length-1)]});}
-    if(boLoaded&&(mode==='trend'||F.shift(range.from,-1)<range.previous.from||F.shift(range.from,-1)>range.previous.to))for(const c of selected)tasks.push({kind:'bo',company:c,from:F.shift(range.from,-1),to:F.shift(range.from,-1)});
-    const reports=[],boRows=[],actionRows=[],holdRows=[],holdScopes=[];let index=0,done=0;
-    const worker=async()=>{while(index<tasks.length){if(!active()||token!==generation)return;const task=tasks[index++];let r;try{r=await (task.kind==='bo'?ctx.bo(task.company,task.from,task.to):task.kind==='holds'?ctx.holds(task.company,task.from,task.to):task.kind==='actions'?ctx.actions(task.company,task.to):ctx.cases(task.company,task.from,task.to));}catch(e){throw Error(`${task.company} · ${task.kind==='bo'?'BO':'ทะเบียนเคส'} · ${task.from} ถึง ${task.to}: ${e.message}`);}
+    if(boLoaded)for(const c of selected)for(const r of [range]){const ds=F.dates(r.from,r.to);for(let i=0;i<ds.length;i+=2)tasks.push({kind:'bo',company:c,from:ds[i],to:ds[Math.min(i+1,ds.length-1)]});}
+    const reports=[],boRows=[],actionRows=[],holdRows=[],holdScopes=[];const comparisonErrors=[],unavailableComparisons=new Set();let index=0,done=0;
+    const worker=async()=>{while(index<tasks.length){if(!active()||token!==generation)return;const task=tasks[index++];if(task.optional&&unavailableComparisons.has(task.company)){done++;continue;}let r;try{r=await (task.kind==='bo'?ctx.bo(task.company,task.from,task.to):task.kind==='holds'?ctx.holds(task.company,task.from,task.to):task.kind==='actions'?ctx.actions(task.company,task.to):ctx.cases(task.company,task.from,task.to));}catch(e){if(task.optional){unavailableComparisons.add(task.company);comparisonErrors.push(task.company+' '+task.from+' ถึง '+task.to);done++;continue;}throw Error(`${task.company} · ${task.kind==='bo'?'BO':'ทะเบียนเคส'} · ${task.from} ถึง ${task.to}: ${e.message}`);}
      if(!active()||token!==generation)return;if(!r||r.company!==task.company)throw Error('ผลตอบกลับไม่ตรงบริษัท');
      if(task.kind==='holds'){for(const h of r.items||[]){if(h.company!==task.company||h.date<task.from||h.date>task.to)throw Error('ขอบเขตพักตรวจไม่ตรงสิทธิ์');holdRows.push(h);}for(const h of r.scopes||[]){if(h.company!==task.company||h.business_date>task.to||h.continuous!==true&&h.business_date<task.from)throw Error('ขอบเขตพักตรวจไม่ตรงสิทธิ์');holdScopes.push(h);}}
      else if(task.kind==='cases')reports.push(r);else if(task.kind==='actions'){for(const a of r.items||[]){if(a.company!==task.company||!a.exception_id)throw Error('ขอบเขต Action ไม่ตรงสิทธิ์');actionRows.push(a);}}else for(const d of r.days||[]){if(d.company!==task.company||!F.dates(task.from,task.to).includes(d.date))throw Error('ขอบเขต BO ไม่ตรงคำขอ');boRows.push({...d,scopeKey:d.company+'|'+d.date});}
      done++;showBusy(`อ่านแล้ว ${done}/${tasks.length} ชุด · อ่านพร้อมกันไม่เกิน 2 คำขอ`);
     }};
     await Promise.all([worker(),worker()]);if(!active()||token!==generation)return;
+    // Comparison is optional. A failed prior-period read must not discard the selected period.
+    if(boLoaded){
+     for(const c of selected){const current=boRows.filter(r=>r.company===c&&r.date>=range.from&&r.date<=range.to),complete=current.length===F.dates(range.from,range.to).length&&current.every(r=>r.complete&&r.deposit!=null&&r.withdraw!=null);
+      if(mode!=='trend'&&complete){const days=F.dates(range.previous.from,range.previous.to);for(let i=0;i<days.length;i+=2)tasks.push({kind:'bo',optional:true,company:c,from:days[i],to:days[Math.min(i+1,days.length-1)]});}
+      else if(current.find(r=>r.date===range.from)?.complete)tasks.push({kind:'bo',optional:true,company:c,from:F.shift(range.from,-1),to:F.shift(range.from,-1)});
+     }
+     await Promise.all([worker(),worker()]);if(!active()||token!==generation)return;
+    }
     const uniqueBo=F.unique(boRows,'scopeKey'),cases=F.caseData(reports,selected),inPeriod=cases.losses.filter(d=>d.date>=range.from&&d.date<=range.to);
-    data={...range,analysisMode:mode,boRows:uniqueBo,companies:selected,holds:holdRows,holdScopes,actions:A.latest(F.unique(actionRows)),boLoaded,loadedGroup,bo:F.boSummary(uniqueBo,selected,range.from,range.to),previous:F.boSummary(uniqueBo,selected,range.previous.from,range.previous.to),
+    data={...range,analysisMode:mode,boRows:uniqueBo,companies:selected,holds:holdRows,holdScopes,actions:A.latest(F.unique(actionRows)),boLoaded,loadedGroup,comparisonErrors,bo:F.boSummary(uniqueBo,selected,range.from,range.to),previous:F.boSummary(uniqueBo,selected,range.previous.from,range.previous.to),
      allLosses:cases.losses,losses:inPeriod,risks:cases.risks,reports,updatedAt:new Date().toISOString()};
-    showBusy(`ข้อมูลล่าสุด ${ctx.formatTime(data.updatedAt)} · ผลประเมิน / ยอดรับคืน / งานติดตาม เป็นสถานะปัจจุบันของเคสที่เกิดในช่วง ไม่ใช่ภาพย้อนหลัง`);renderBody();
+    showBusy(`ข้อมูลล่าสุด ${ctx.formatTime(data.updatedAt)}${comparisonErrors.length?' · ฐานเปรียบเทียบบางช่วงอ่านไม่สำเร็จ '+comparisonErrors.length+' ชุด':''} · ผลประเมิน / ยอดรับคืน / งานติดตาม เป็นสถานะปัจจุบันของเคสที่เกิดในช่วง ไม่ใช่ภาพย้อนหลัง`);renderBody();
    }catch(e){if(active()&&token===generation)clear(e.message);}finally{busy=false;host.querySelectorAll('[data-fin-form] input,[data-fin-form] select,[data-fin-form] button,[data-fin-refresh]').forEach(b=>b.disabled=false);}
   }
   const card=(label,value,note)=>`<article class="panel fin-stat"><span>${F.esc(label)}</span><strong>${F.esc(value)}</strong><small>${F.esc(note)}</small></article>`;
@@ -100,11 +107,11 @@
    }
    const summaryTotal=tab==='staff'?F.lossTotals(d.losses.filter(r=>r.category==='employee')):tab==='risk'?outstanding:total;
    const summary=tab==='holds'?'พักตรวจ — ยังประเมินความเสียหายไม่ได้ ไม่ใช่ยอดเสียหายศูนย์':boView?boView.lines.join(' · '):`${tab==='staff'?'เสียหายประเภทพนักงานในช่วง':tab==='risk'?'เสียหายยืนยันเกิดถึงวันสิ้นช่วง':'เสียหายยืนยันในช่วง'} ${F.money(summaryTotal.amount)} บาท · รับคืนที่ตรวจสอบได้ ${F.money(summaryTotal.paid)} บาท · สมุดรับคืนรอยืนยัน ${summaryTotal.pending} เคส`;
-   currentView={title:'Audit AI · '+({overview:'ภาพรวม BO',companies:'เปรียบเทียบบริษัท',daily:'BO รายวัน',monthly:'BO รายเดือน',users:'ผู้ใช้ BO',risk:'ความเสี่ยงและความเสียหาย',staff:'รายงานพนักงาน / ผู้เกี่ยวข้อง',quality:'ความครบถ้วนข้อมูล',actions:'ติดตาม Action'}[tab]),scope:scopeLabel+' · '+d.companies.join(', '),summary:boView?boView.lines.slice(0,3).join(' · '):summary,charts,lines,tables:boView?.imageTables,footer:`อ่าน ${ctx.formatTime(d.updatedAt)} · ไม่แก้ยอดหรือสถานะเคส · ส่งออกเฉพาะบริษัทที่ได้รับสิทธิ์`};
+   currentView={title:'Audit AI · '+({overview:'ภาพรวม BO',companies:'เปรียบเทียบบริษัท',daily:'BO รายวัน',monthly:'BO รายเดือน',users:'ผู้ใช้ BO',risk:'ความเสี่ยงและความเสียหาย',staff:'รายงานพนักงาน / ผู้เกี่ยวข้อง',quality:'ความครบถ้วนข้อมูล',actions:'ติดตาม Action'}[tab]),scope:scopeLabel+' · '+d.companies.join(', '),summary:boView?boView.lines.slice(0,3).join(' · '):summary,charts,lines,tables:boView?.imageTables,boModel:boView?.model,analysis:boView?.analysis,footer:`อ่าน ${ctx.formatTime(d.updatedAt)} · ไม่แก้ยอดหรือสถานะเคส · ส่งออกเฉพาะบริษัทที่ได้รับสิทธิ์`};
    if(tab==='holds')currentView.title='Audit AI · ทะเบียนพักตรวจ / บัญชีถูกระงับ';
    if(d.loadedGroup==='cases'&&tab!=='actions'){const a=A.summary(d.actions);lines.push(...Object.entries(A.types).map(([k,v])=>v+': '+a[k]+' เคส (ตามทะเบียน Action แยก ไม่ใช่ยอดรับคืน)'));}
-   body.innerHTML=`<section class="panel fin-export"><div><strong>${F.esc(scopeLabel)}</strong><p class="hint">ข้อมูลล่าสุด ${F.esc(ctx.formatTime(d.updatedAt))} · ข้อมูลรับคืน/สถานะเป็นปัจจุบัน</p></div><button class="primary-button" data-fin-png>Export PNG · สรุปและวิเคราะห์</button><button class="ghost-button" data-fin-svg>SVG กราฟ+ตารางสรุป</button><p data-fin-export-status role="status"></p></section>${html}${chartPanels(charts)}<div data-fin-details></div>`;draw(charts);
-   if(boView){B.bindTables(body,boView);for(const [selector,kind] of [['[data-bo-xlsx]','xlsx'],['[data-bo-csv]','csv'],['[data-bo-images]','images']])body.querySelector(selector).onclick=()=>exportBoTables(boView,kind);}
+   body.innerHTML=`<section class="panel fin-export"><div><strong>${F.esc(scopeLabel)}</strong><p class="hint">ข้อมูลล่าสุด ${F.esc(ctx.formatTime(d.updatedAt))} · ข้อมูลรับคืน/สถานะเป็นปัจจุบัน</p></div><button class="primary-button" data-fin-png>${boView?'PNG สรุปผู้บริหาร · 1 หน้า':'Export PNG · สรุปและวิเคราะห์'}</button>${boView?'<button class="ghost-button" data-fin-complete>PNG ครบทุกหน้า (ZIP)</button>':''}<button class="ghost-button" data-fin-svg>SVG สรุป</button><p data-fin-export-status role="status"></p></section>${boView&&tab==='overview'?'<section class="panel fin-summary-preview"><h3>สรุปผู้บริหาร · ภาพเดียวอ่านจบ</h3>'+I.summarySvg(boView.model,{analysis:boView.analysis,readAt:ctx.formatTime(d.updatedAt)})+'</section><details class="panel fin-report-details"><summary>ดูรายละเอียดตารางและกราฟทั้งหมด</summary>'+html+chartPanels(charts)+'</details>':html+chartPanels(charts)}<div data-fin-details></div>`;draw(charts);
+   if(boView){B.bindTables(body,boView);for(const [selector,kind] of [['[data-bo-xlsx]','xlsx'],['[data-bo-csv]','csv'],['[data-bo-images]','images'],['[data-bo-png]','png']])body.querySelector(selector).onclick=()=>exportBoTables(boView,kind);}
    body.querySelector('[data-hold-csv]')?.addEventListener('click',async()=>{try{await checkScope();if(!active()||data!==d)return;ctx.saveBlob(new Blob([root.AccountReviewHolds.csv(d.holds)],{type:'text/csv;charset=utf-8'}),'account-review-holds-'+d.from+'-'+d.to+'.csv');}catch(e){showBusy(e.message);}});
    body.querySelectorAll('[data-fin-prev]').forEach(b=>b.onclick=()=>{page--;renderBody();});body.querySelectorAll('[data-fin-next]').forEach(b=>b.onclick=()=>{page++;renderBody();});
    body.querySelector('[data-fin-staff-group]')?.addEventListener('change',e=>{staffGroup=e.target.value;page=1;renderBody();});
@@ -114,6 +121,7 @@
    body.querySelectorAll('[data-fin-bo-history]').forEach(b=>b.onclick=()=>showBoHistory(d.bo.rows[Number(b.dataset.finBoHistory)]));
    body.querySelectorAll('[data-fin-action]').forEach(b=>b.onclick=()=>showActions({company:b.dataset.company,caseId:b.dataset.finAction}));
    body.querySelector('[data-fin-find-action]')?.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,n=body.querySelector('[data-fin-find-status]'),button=f.querySelector('button');button.disabled=true;try{await checkScope();const result=await ctx.findActionCase(f.elements.company.value,f.elements.date.value,f.elements.code.value);if(!active()||!data)return;showActions({company:result.company,caseId:result.case_id,value:result});n.textContent='พบเคสเดิมแล้ว';}catch(error){n.textContent=error.message;}finally{button.disabled=false;}});
+   body.querySelector('[data-fin-complete]')?.addEventListener('click',()=>exportBoTables(boView,'png'));
    body.querySelector('[data-fin-png]').onclick=()=>exportImage('png');body.querySelector('[data-fin-svg]').onclick=()=>exportImage('svg');
   }
   async function showBoHistory(row){
@@ -143,26 +151,39 @@
   }
 
   async function exportBoTables(view,kind){
-   if(!active()||!data)return;const snapshot=data,buttons=host.querySelectorAll('[data-bo-xlsx],[data-bo-csv],[data-bo-images]'),status=host.querySelector('[data-bo-export-status]');buttons.forEach(b=>b.disabled=true);
+   if(!active()||!data||exporting)return;exporting=true;const snapshot=data,buttons=host.querySelectorAll('[data-bo-xlsx],[data-bo-csv],[data-bo-images],[data-bo-png],[data-fin-complete],[data-fin-png],[data-fin-svg]'),status=host.querySelector('[data-fin-export-status]')||host.querySelector('[data-bo-export-status]');buttons.forEach(b=>b.disabled=true);
    try{await checkScope();if(!active()||data!==snapshot)throw Error('ข้อมูลหรือสิทธิ์เปลี่ยน');const meta={title:'Audit BO '+data.companies.join(', ')+' '+data.from+' ถึง '+data.to,subject:'ยอดแถวที่อ่านได้; ข้อมูลบางส่วนไม่ใช่ยอดเต็ม; ไม่แสดงรหัสลูกค้า'};
-    const sheets=view.sheets.map(s=>({...s,widths:s.headers.map(()=>24)}));sheets[sheets.length-1]={...sheets.at(-1),rows:[...sheets.at(-1).rows,['อ่านข้อมูล',ctx.formatTime(data.updatedAt)]]};
+    const sheets=[...view.sheets,I.coverageSheet(view.model)].map(s=>({...s,widths:s.headers.map(()=>24)}));const definitions=sheets.find(s=>s.name==='นิยามและข้อจำกัด');definitions.rows=[...definitions.rows,['อ่านข้อมูล',ctx.formatTime(data.updatedAt)]];
     let blob;
-    if(kind==='xlsx')blob=ctx.buildWorkbook(sheets,meta);
+    if(kind==='png')blob=await completePng(view,sheets,snapshot,status);
+    else if(kind==='xlsx')blob=ctx.buildWorkbook(sheets,meta);
     else {const files=[],enc=new TextEncoder();let n=0,sheetNo=0;for(const sheet of sheets){const fileCode='table-'+String(++sheetNo).padStart(2,'0');
      if(kind==='csv')files.push({name:fileCode+'.csv',data:enc.encode(B.csv(sheet))});
      else for(let start=0;start<sheet.rows.length;start+=40){await checkScope();if(!active()||data!==snapshot)throw Error('ข้อมูลหรือสิทธิ์เปลี่ยน ยกเลิกภาพ');files.push({name:fileCode+'-page-'+String(++n).padStart(3,'0')+'.svg',data:enc.encode(B.tableSvg({...sheet,name:meta.title+' · '+sheet.name},start,Math.min(start+40,sheet.rows.length)))});status.textContent='สร้างภาพตารางครบแล้ว '+n+' หน้า';}
     }files.push({name:'index.csv',data:enc.encode(B.csv({headers:['table_code','table_name','data_rows','scope','read_at'],rows:sheets.map((sheet,i)=>['table-'+String(i+1).padStart(2,'0'),sheet.name,sheet.rows.length,meta.title,ctx.formatTime(data.updatedAt)])}))});blob=ctx.archive(files);}
     await checkScope();if(!active()||data!==snapshot)throw Error('ข้อมูลหรือสิทธิ์เปลี่ยน ยกเลิกส่งออก');
-    ctx.saveBlob(blob,'audit-bo-all-tables-'+company+'-'+data.from+'-'+data.to+(kind==='xlsx'?'':kind==='csv'?'-csv':'-svg-tables')+'.'+(kind==='xlsx'?'xlsx':'zip'));status.textContent='ส่งออกครบ '+sheets.length+' ตาราง · '+sheets.reduce((n,s)=>n+s.rows.length,0)+' แถวข้อมูล ไม่รวมเฉพาะที่เห็นบนจอ';
-   }catch(e){if(active())status.textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}
+    ctx.saveBlob(blob,'audit-bo-all-tables-'+company+'-'+data.from+'-'+data.to+(kind==='xlsx'?'':kind==='csv'?'-csv':kind==='png'?'-png-complete':'-svg-tables')+'.'+(kind==='xlsx'?'xlsx':'zip'));status.textContent='ส่งออกครบ '+sheets.length+' ตาราง · '+sheets.reduce((n,s)=>n+s.rows.length,0)+' แถวข้อมูล ไม่รวมเฉพาะที่เห็นบนจอ';
+   }catch(e){if(active())status.textContent=e.message;}finally{exporting=false;buttons.forEach(b=>b.disabled=false);}
+  }
+
+  async function completePng(view,sheets,snapshot,status){
+   const capturedView=currentView,exportedAt=ctx.formatTime(new Date().toISOString()),meta={scope:snapshot.companies.join(', '),period:F.periodLabel(snapshot.from,snapshot.to),readAt:ctx.formatTime(snapshot.updatedAt),exportedAt},files=[],enc=new TextEncoder(),pages=I.tablePages(sheets),index=[];
+   let built=0;const guard=async(recheck=false)=>{if(recheck)await checkScope();if(!active()||data!==snapshot||currentView!==capturedView)throw Error('ข้อมูล มุมมอง หรือสิทธิ์เปลี่ยน ยกเลิกส่งออก');};
+   const add=async(name,svg)=>{await guard(built++%10===0);const png=await root.ReportPng.fromSvg(svg,{scale:name==='00-executive-summary.png'?2:1});await guard();files.push({name,data:new Uint8Array(await png.arrayBuffer())});status.textContent='สร้าง PNG แล้ว '+files.length+' หน้า · กรุณารอไฟล์ ZIP เดียว';};
+   await add('00-executive-summary.png',I.summarySvg(view.model,{...meta,analysis:view.analysis}));
+   for(let i=0;i<view.charts.length;i+=4)await add('01-charts-'+String(i/4+1).padStart(2,'0')+'.png',exportSvg({title:'Audit AI · กราฟประกอบ '+(i/4+1)+'/'+Math.ceil(view.charts.length/4),scope:meta.scope+' · '+meta.period,summary:'ยอดที่อ่านได้ ไม่ใช่ยอดเต็มถ้าข้อมูลยังไม่ครบ',charts:view.charts.slice(i,i+4),lines:[],tables:[],footer:'อ่าน '+meta.readAt+' · ส่งออก '+exportedAt}));
+   for(const p of pages){await add(p.name,I.tableSvg(p,meta));index.push([p.name,p.sheet.name,p.start+1,p.end,p.sheet.rows.length,p.columns.map(i=>i+1).join('|'),p.part,p.parts,p.page,p.total,meta.scope,meta.period,meta.readAt,exportedAt]);}
+   files.push({name:'index.csv',data:enc.encode(B.csv({headers:['file','table','row_from','row_to','total_rows','column_numbers','column_part','column_parts','table_page','table_pages','companies','period','read_at','exported_at'],rows:index}))});
+   files.push({name:'README.txt',data:enc.encode('ชุด PNG ครบทุกหน้า\n'+meta.scope+'\n'+meta.period+'\nอ่าน '+meta.readAt+' / ส่งออก '+exportedAt+'\nสรุปผู้บริหาร 1 หน้า / กราฟ '+Math.ceil(view.charts.length/4)+' หน้า / ตาราง '+pages.length+' หน้า\nทุกแถวและทุกคอลัมน์อยู่ในชุดภาพ ตารางกว้างแยกกลุ่มคอลัมน์โดยแสดงบริษัทและวันที่ซ้ำเพื่ออ้างอิง ไม่ให้นำแถวซ้ำระหว่างกลุ่มมาบวกยอด\nดู index.csv สำหรับชื่อภาพ ช่วงแถว และหมายเลขคอลัมน์\nยอดที่ยังตรวจความครบถ้วนไม่ผ่านยังเป็นข้อมูลบางส่วน ไม่ใช่ยอดศูนย์ และไม่ใช่การยืนยันผลกระทบยอด\n')});
+   await guard(true);return ctx.archive(files);
   }
 
   async function exportImage(format){
-   if(!active()||!data||!currentView)return;const view=currentView,buttons=host.querySelectorAll('[data-fin-png],[data-fin-svg]'),status=host.querySelector('[data-fin-export-status]');buttons.forEach(b=>b.disabled=true);
-   try{status.textContent='กำลังตรวจสิทธิ์ล่าสุดและสร้างภาพ…';await checkScope();if(!active()||view!==currentView||!data)throw Error('ข้อมูลหรือสิทธิ์เปลี่ยน โหลดรายงานใหม่ก่อนส่งออก');const svg=exportSvg({...view,footer:view.footer+' · ส่งออก '+ctx.formatTime(new Date().toISOString())});let blob=new Blob([svg],{type:'image/svg+xml;charset=utf-8'});
+   if(!active()||!data||!currentView||exporting)return;exporting=true;const view=currentView,buttons=host.querySelectorAll('[data-fin-png],[data-fin-svg]'),status=host.querySelector('[data-fin-export-status]');buttons.forEach(b=>b.disabled=true);
+   try{status.textContent='กำลังตรวจสิทธิ์ล่าสุดและสร้างภาพ…';await checkScope();if(!active()||view!==currentView||!data)throw Error('ข้อมูลหรือสิทธิ์เปลี่ยน โหลดรายงานใหม่ก่อนส่งออก');const exportedAt=ctx.formatTime(new Date().toISOString()),svg=view.boModel?I.summarySvg(view.boModel,{analysis:view.analysis,readAt:ctx.formatTime(data.updatedAt),exportedAt}):exportSvg({...view,footer:view.footer+' · ส่งออก '+exportedAt});let blob=new Blob([svg],{type:'image/svg+xml;charset=utf-8'});
     if(format==='png')blob=await root.ReportPng.fromSvg(svg);
     await checkScope();if(!active()||view!==currentView||!data)throw Error('สิทธิ์หรือข้อมูลเปลี่ยน ยกเลิกส่งออก');ctx.saveBlob(blob,`audit-finance-${tab}-${company}-${data.from}-${data.to}-page-${page}.${format}`);status.textContent='สร้างภาพและส่งให้เบราว์เซอร์ดาวน์โหลดแล้ว';
-   }catch(e){status.textContent=e.message;if(!data)clear(e.message);}finally{buttons.forEach(b=>b.disabled=false);}
+   }catch(e){status.textContent=e.message;if(!data)clear(e.message);}finally{exporting=false;buttons.forEach(b=>b.disabled=false);}
   }
   const focus=()=>{if(active()&&data)checkScope().catch(e=>{if(active())clear(e.message);});};root.addEventListener('focus',focus);
   host.financeDispose=()=>{disposed=true;generation++;data=null;currentView=null;root.removeEventListener('focus',focus);};
