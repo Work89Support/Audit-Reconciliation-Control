@@ -117,6 +117,8 @@ jobs:
         run: |
           node tests/password-accounts.test.cjs
           node tests/password-accounts-db.test.mjs "$RUNNER_TEMP/image-review-db/node_modules/@electric-sql/pglite/dist/index.js"
+          npm install --prefix "$RUNNER_TEMP/password-ui-tests" --ignore-scripts --no-audit --no-fund happy-dom@20.11.2
+          node tests/password-accounts-submit.test.mjs "$RUNNER_TEMP/password-ui-tests/node_modules/happy-dom/lib/index.js"
       - name: Verify confirmed damage and PM payout guards
         run: node tests/damage-save.test.mjs && node tests/damage-summary.test.mjs && node tests/damage-pagination.test.mjs && node tests/damage-view.test.mjs && node tests/pm-partial-payout.test.mjs
 
