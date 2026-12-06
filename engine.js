@@ -751,8 +751,20 @@ const Engine = (() => {
       const candidates = threeXbNewByStatement.get(s) || [];
       return candidates.length === 1 && candidates[0] === b && threeXbNewByBo.get(b) === 1;
     };
+    // bbl_clockless_multiplicity_v1: never select one of an unequal number
+    // of same-day equal-amount occurrences merely because STM has no clock.
+    const bblClocklessMultiplicityMatches = (s, b) => {
+      const company = auditCompanyOf(s);
+      if (!['AT4', 'SK8'].includes(company) || s.noTime !== true || s.isPmChannel
+        || String(s.bank || s.channel || '').toUpperCase() !== 'BBL') return true;
+      if (s.date !== b.date) return false;
+      const scope = row => auditCompanyOf(row) === company && row.account === s.account
+        && row.date === s.date && row.direction === s.direction && row.amount === s.amount;
+      return stmRecords.filter(scope).length === boRecords.filter(scope).length;
+    };
     const sameCompany = (s, b) => String(s.subco || s.company || "").toUpperCase() === String(b.subco || b.company || "").toUpperCase()
-      && celoxIdentityMatches(s, b) && monopayIdentityMatches(s, b) && threeXbNewProviderIdentityMatches(s, b);
+      && celoxIdentityMatches(s, b) && monopayIdentityMatches(s, b) && threeXbNewProviderIdentityMatches(s, b)
+      && bblClocklessMultiplicityMatches(s, b);
     const plausibleTmnOcrAmount = (ocrAmount, boAmount) => {
       if (!Number.isInteger(ocrAmount) || !Number.isInteger(boAmount) || ocrAmount <= boAmount || boAmount <= 0) return false;
       const ratio = ocrAmount / boAmount;

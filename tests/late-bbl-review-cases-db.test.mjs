@@ -90,4 +90,15 @@ assert.deepEqual((await snapshot()).find(e=>e.id===humanClosed.id),humanClosed);
 assert.equal((await snapshot()).find(e=>e.id===id(103)).status,'open');
 assert.equal(await value("select count(*)::int v from exceptions where ex_type='missing_bo' and status='open' and bank_amount=100"),1);
 const final=await snapshot();await apply(rows);await register();assert.deepEqual(await snapshot(),final);
+// Native historical imports without a file checksum are still tied to their
+// complete stored parse/text/file shape, never an invented binary checksum.
+rows=await fixture('AT4',[0.01,0.01,10,1,0.01],[{amount:10,time:'03:00:00'},{amount:1,time:'04:00:00'},{amount:0.01,time:'05:34:00'}]);
+await db.exec('update source_files set checksum=null');await apply(rows);
+assert.equal(await value('select count(*)::int v from late_bbl_review_items'),2);
+assert.match(await value('select checksum v from late_bbl_review_items limit 1'),/^stored-evidence:/);
+const legacy=await snapshot();await register();assert.deepEqual(await snapshot(),legacy);
+const changedLegacy=structuredClone(rows);changedLegacy[0].balance+=0.01;
+await db.query('update source_file_ocr set rows=$1',[changedLegacy]);await assert.rejects(register(),/evidence changed/);
+assert.deepEqual(await snapshot(),legacy);await db.query('update source_file_ocr set rows=$1',[rows]);
+assert.equal(await value('select checksum v from source_files limit 1'),null,'legacy source metadata is never rewritten');
 await db.close();console.log('PASS BBL review registration SQL: auto/manual retry parity, physical 0.01 occurrences, ambiguous 100, immutable closed cases/runs, duplicate content, read-only hydration, permission/scope/source guards and repeated migration');
