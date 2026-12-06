@@ -9,7 +9,7 @@
  function evidence(data,company){
   const payload=data?.lateBbl;
   if(!payload)return {files:[],records:[],items:[],error:data?.lateBblError||''};
-  if(!Array.isArray(payload.files)||!Array.isArray(payload.items)||!Array.isArray(payload.issues||[])
+  if(!Array.isArray(payload.files)||!Array.isArray(payload.items)||!Array.isArray(payload.issues||[])||!Array.isArray(payload.reviews||[])
    ||payload.read_only!==true||payload.company!==company||payload.business_date!==data.run?.business_date
    ||(payload.run_id||null)!==(data.run?.id||null)
    ||(payload.primary_id||null)!==(data.primaryResult?.id||null))
@@ -31,7 +31,7 @@
    }
    files.push(file);
   }
-  return {files,records,items:payload.items||[],error:[data?.lateBblError,...(payload.issues||[]).map(i=>`${i.file_name}: ${i.reason}`)].filter(Boolean).join(' · ')};
+  return {files,records,items:payload.items||[],reviews:payload.reviews||[],error:[data?.lateBblError,...(payload.issues||[]).map(i=>`${i.file_name}: ${i.reason}`)].filter(Boolean).join(' · ')};
  }
  function project(data,rows,company){
   const info=evidence(data,company);
@@ -60,6 +60,25 @@
     Object.assign(candidates[0],displayed,{isPair:true,waiting:false,lateBblResolved:true,
      reason:[candidates[0].reason,'หลักฐาน BBL เข้าภายหลัง · ผูกกับเคสเดิมที่ปิดแล้ว'].filter(Boolean).join(' · ')});
    }else{
+    const reviews=(info.reviews||[]).filter(i=>i.source_file_id===file.id&&Number(i.source_row)===Number(row.rowNo)
+     &&i.exception?.company===company&&i.exception.business_date===row.date&&i.exception.account===row.account
+     &&direction(i.exception.direction)===direction(row.direction)&&i.exception.ex_type==='missing_bo'
+     &&i.exception.superseded_by_exception_id==null&&cents(i.exception.bank_amount)===cents(row.amount)
+     &&cents(i.exception.system_amount)===null&&i.exception.stm_raw===row.raw
+     &&i.exception.customer_details?.source_rows?.stm?.fileId===file.id
+     &&Number(i.exception.customer_details?.source_rows?.stm?.row)===Number(row.rowNo)
+     &&i.exception.customer_details?.source_rows?.bo==null);
+    if(reviews.length===1){
+     const e=reviews[0].exception,existing=output.filter(r=>r.case?.id===e.id);
+     if(existing.length<=1){
+      const review={...displayed,key:e.id,company,account:row.account,direction:direction(row.direction),
+       isPair:false,waiting:false,kind:e.status==='closed'?'closed':'review',lateBblUnpaired:true,
+       boAmount:null,bo:{},boDate:'',boTime:'',case:e,code:e.code,exType:'missing_bo',
+       reason:e.resolution_note||'BBL ไม่มีคู่ BO ที่ยืนยัน · เคสตรวจจากแถวต้นฉบับ ไม่ใช่การจับคู่หรือปิดเคส'};
+      if(existing.length)Object.assign(existing[0],review);else output.push(review);
+      used.add(key);continue;
+     }
+    }
     output.push({...displayed,key:`late-bbl-${key}`,company,account:row.account,direction:direction(row.direction),
      isPair:false,waiting:false,kind:'review',lateBblUnpaired:true,boAmount:null,bo:{},boDate:'',boTime:'',
      code:`BBL แถว ${row.rowNo}`,exType:'late_bbl_unpaired',

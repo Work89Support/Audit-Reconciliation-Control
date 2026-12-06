@@ -117,10 +117,26 @@
   function stamp(t){return t?.date?`${t.date} ${t.noTime?'(ไม่มีเวลา)':Number.isFinite(t.sec)&&t.sec>=0&&t.sec<86400?new Date(t.sec*1000).toISOString().slice(11,19):''}`.trim():'';}
   function chronologicalRows(rows,sourceTime=false){
     const key=value=>String(value||'').trim();
+    const source=row=>row.pmSource||row.case?.customer_details?.source_rows?.stm;
+    const physical=row=>{const s=source(row);return s?.fileId&&Number.isInteger(Number(s.row))&&Number(s.row)>0&&(s.noTime===true||row.lateBbl===true)&&isStatement(row)?s:null;};
+    // A clockless BBL statement has a physical sequence, not a BO clock.
+    // Sort within each statement file by source row; keep BO-only rows in
+    // chronological order after that statement, without fabricating a pair.
+    const bblScopes=new Set(rows.filter(row=>physical(row)&&((row.pm?.bank||row.case?.bank)==='BBL'||row.lateBbl)).map(row=>[row.company,row.account,directionOf(row.direction)].join('|')));
     return rows.map((row,index)=>({row,index})).sort((a,b)=>{
+      const scope=row=>[row.company,row.account,directionOf(row.direction)].join('|');
+      const aBbl=bblScopes.has(scope(a.row)),bBbl=bblScopes.has(scope(b.row));
       const aPm=key(a.row.pmTime),bPm=key(b.row.pmTime),aBo=key(sourceTime?a.row.boTransactionTime||a.row.boTime:a.row.boTime),bBo=key(sourceTime?b.row.boTransactionTime||b.row.boTime:b.row.boTime);
-      const primary=(aPm||aBo).localeCompare(bPm||bBo,'en',{numeric:true});
+      const primaryKey=(row,isBbl,pm,bo)=>isBbl?`${row.pmDate||row.boDate||(pm||bo).slice(0,10)} (ไม่มีเวลา)`:pm||bo;
+      const primary=primaryKey(a.row,aBbl,aPm,aBo).localeCompare(primaryKey(b.row,bBbl,bPm,bBo),'en',{numeric:true});
       if(primary)return primary;
+      if(aBbl||bBbl){
+        if(aBbl!==bBbl)return aBbl?-1:1;
+        const group=scope(a.row).localeCompare(scope(b.row),'en',{numeric:true});if(group)return group;
+        const x=physical(a.row),y=physical(b.row);
+        if(x&&y){const file=String(x.fileName||x.fileId).localeCompare(String(y.fileName||y.fileId),'en',{numeric:true});return file||Number(x.row)-Number(y.row)||a.index-b.index;}
+        if(!!x!==!!y)return x?-1:1;
+      }
       const secondary=aBo.localeCompare(bBo,'en',{numeric:true});
       return secondary||a.index-b.index;
     }).map(item=>item.row);
@@ -884,7 +900,7 @@
   }
   function auditStatus(row,complete=true){
     if(row.lateBblResolved)return 'ปิดเคสแล้ว · หลักฐาน BBL เข้าภายหลัง';
-    if(row.lateBblUnpaired)return 'ต้องตรวจเพิ่ม · BBL ยังไม่มีคู่ BO ที่ยืนยัน';
+    if(row.lateBblUnpaired)return row.case?.status==='closed'?'ปิดเคสแล้ว · ประวัติเคสตรวจ BBL':'ต้องตรวจเพิ่ม · BBL ยังไม่มีคู่ BO ที่ยืนยัน';
     if(row.lateBblPending)return row.case?.status==='closed'?'ปิดเคสแล้ว · ยังไม่มีคู่ BBL ที่ยืนยัน':'ต้องตรวจเพิ่ม · ได้รับ BBL แล้ว ยังไม่ยืนยันคู่';
     if(row.waiting&&row.case?.status==='closed')return 'ปิดเคสแล้ว · ประวัติเคสเดิม · ไม่มี STM/PM คู่';
     if(row.waiting)return 'ยังไม่มี STM/PM · อ่าน BO แล้ว · ยังไม่กระทบยอด';
