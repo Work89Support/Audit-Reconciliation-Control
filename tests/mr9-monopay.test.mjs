@@ -22,6 +22,7 @@ assert.equal(Registry.matchFile(`3XB_PM_MONOPAY_D_${date}.csv`).match,null);
 assert.equal(parse({},'D','3XB').records.length,0);
 assert.equal(dep.account,'MONOPAY');assert.equal(dep.amount,300);assert.equal(dep.amountColumn,'realAmount');assert.equal(dep.timeColumn,'paymentTime');assert.equal(dep.sec,12*3600+2*60+42);assert.equal(dep.memberCode,'sample-user');
 assert.equal(wd.amount,300);assert.equal(wd.amountColumn,'amount');assert.equal(wd.timeColumn,'updateTime');assert.equal(wd.ref,'7654321');
+for(const transactionId of ['=""','="   "'])assert.throws(()=>parse({transactionId},'W'),/MONOPAY/,'An empty wrapped code is still missing identity');
 assert.throws(()=>parse({paymentTime:''}),/MONOPAY/,'No fallback to expiredTime/requestTime');
 assert.throws(()=>parse({updateTime:''},'W'),/MONOPAY/);
 assert.throws(()=>parse({realAmount:''}),/MONOPAY/,'No fallback to requested amount');
@@ -31,6 +32,25 @@ assert.equal(parse({status:'pending'}).records.length,0);
 const bo=(s,extra={})=>({rowNo:1,source:'bo',formatCode:'bo_transaction_export',company:'MR9',date,sec:Math.floor(s.sec/60)*60,direction:s.direction,amount:300,account:'MONOPAY',channel:'MONOPAY',isPmChannel:true,memberCode:'sample-user',ref:'7654321',raw:label,...extra});
 const settings={toleranceDeposit:90,toleranceWithdraw:180,exactUniqueTolerance:600,providerNearTimeTolerance:600,rules:{crossDay:true,pmSuccessOnly:true,filterCarryForward:true}};
 const reconcile=(statements,bos)=>Engine.reconcile(statements,bos,settings,[],null);
+for(const code of ['7654321','0007654321']){
+ const wrapped=parse({amount:300,transactionId:`="${code}"`},'W').records[0];
+ assert.equal(wrapped.ref,code);assert.equal(wrapped.transactionId,code,'Keep leading zeros as text');
+ assert.ok(wrapped.raw.includes(`="${code}"`),'Original CSV cells stay in raw evidence');
+ assert.equal((await reconcile([wrapped],[bo(wrapped,{ref:code})])).matched,1);
+ assert.equal((await reconcile([wrapped],[bo(wrapped,{ref:code,amount:299})])).matched,0,'Amount rule stays strict');
+ assert.equal((await reconcile([wrapped],[bo(wrapped,{ref:code,sec:wrapped.sec+60})])).matched,0,'Bank-minute rule stays strict');
+ assert.equal((await reconcile([wrapped],[bo(wrapped,{ref:'other-code'})])).matched,0,'A different code cannot match');
+}
+for(const transactionId of ['=7654321','="7654321"+1','=SUM(7654321)']){
+ const unsupported=parse({amount:300,transactionId},'W').records[0];
+ assert.equal(unsupported.transactionId,transactionId,'Never evaluate or loosely strip formulas');
+ assert.equal((await reconcile([unsupported],[bo(unsupported)])).matched,0);
+}
+assert.equal(parse({transactionId:'="7654321"'},'D').records[0].transactionId,'="7654321"','Deposit parsing is unchanged');
+const wrappedResidual=parse({amount:300,transactionId:'="7654321"'},'W').records[0];
+const residual=await reconcile([wrappedResidual],[bo(wrappedResidual),bo(wrappedResidual,{rowNo:2,ref:'unmatched-synthetic',amount:98000})]);
+assert.equal(residual.matched,1);assert.equal(residual.boCount??residual.bo_count??residual.bo?.length,2);
+assert.ok([...residual.exceptions,...residual.waitingBo].some(e=>e.type==='missing_stm'&&e.systemAmount===98000&&e.bankAmount===null),'The BO-only 98,000 remains unresolved');
 assert.equal((await reconcile([dep,wd],[bo(dep),bo(wd,{rowNo:2})])).matched,2);
 const competing=[bo(dep,{rowNo:1,memberCode:'another-user'}),bo(dep,{rowNo:2,sec:12*3600}),bo(dep,{rowNo:3})];
 assert.equal((await reconcile([dep],competing)).matched,1,'Only the correct payment minute and user may match');

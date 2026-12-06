@@ -608,9 +608,13 @@ const Formats = (() => {
         || providerFromBoAccount
         || providerFromRef
         || (provRaw ? provRaw.toUpperCase() : "PM");
-      // CELOX withdrawals use transactionId as the BO transaction code.
-      // Column A `id` is a provider order identifier, not BO column `รหัส`.
-      const celoxTransactionId = provider === "CELOX"
+      // These withdrawal exports may wrap the BO transaction code as ="...".
+      // Unwrap only that exact text envelope; retain raw cells and leading zeros.
+      const mr9MonopayWithdrawal = provider === "MONOPAY" && dir === "withdraw"
+        && normalizeCompany((meta && meta.subco) || company) === "MR9";
+      const celoxTransactionId = mr9MonopayWithdrawal
+        ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1")
+        : provider === "CELOX"
         ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1") : transactionId;
       const reconcileRef = ["CELOX", "MONOPAY", "CATPAY", "JINLIPAY"].includes(provider) && dir === "withdraw"
         ? celoxTransactionId : transactionRef;
@@ -658,6 +662,7 @@ const Formats = (() => {
       if (strictProviderFields) {
         const required = dir === "deposit" ? ["customerId", "realAmount", "paymentTime"] : ["amount", "transactionId", "updateTime"];
         const missing = required.filter(name => !String(valExact(f, r, name)).trim());
+        if (mr9MonopayWithdrawal && !String(celoxTransactionId).trim() && !missing.includes("transactionId")) missing.push("transactionId");
         const value = num(valExact(f, r, dir === "deposit" ? "realAmount" : "amount"));
         if (missing.length || !stamp(timeSource.value) || !(value > 0)) {
           throw new Error(`${provider} แถว ${i + 1}: ข้อมูลสำคัญไม่ครบ/ไม่ถูกต้อง (${missing.join(", ") || "ยอดหรือเวลา"}) — ต้องตรวจไฟล์ก่อนกระทบยอด`);
