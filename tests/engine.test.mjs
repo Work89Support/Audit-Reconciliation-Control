@@ -629,8 +629,9 @@ await (async () => {
     [rec({...base,amount:80,sec:0,rowNo:6251}),rec({...base,amount:80,sec:0,rowNo:6252})],
     [rec({...base,amount:80,sec:65000,noTime:false,via:'เติมมือ',memberCode:'user-a',rowNo:6261})],
   );
-  eq('123 BBL no-time manual bank: close only the exact pair that exists',r.matchEvidence.filter(e=>e.sys123ManualAutoClosed).length,1);
-  eq('123 BBL no-time manual bank: unmatched surplus stays visible',r.exceptions.filter(e=>e.type==='missing_bo').length,1);
+  eq('123 BBL unequal occurrences: no arbitrary manual-bank pair closes',r.matchEvidence.filter(e=>e.sys123ManualAutoClosed).length,0);
+  eq('123 BBL unequal occurrences: both statement rows stay visible',r.exceptions.filter(e=>e.type==='missing_bo').length,2);
+  eq('123 BBL unequal occurrences: BO remains reviewable too',r.exceptions.filter(e=>e.type==='missing_stm').length,1);
 
   const other={...base,account:'9999999999'};
   r=await run([rec({...other,amount:50,sec:0})],[rec({...other,amount:50,sec:100,noTime:false,via:'เติมมือ',memberCode:'user-c'})]);
