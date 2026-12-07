@@ -22,4 +22,5 @@ const ready=patchReady(worker);assert.deepEqual(patchReady(ready),ready);for(con
 const readyGate=(hour,company,id='SYNTHETIC')=>vm.runInNewContext('(function(){'+readyGateCode+'})()',{$now:{setZone:()=>({hour})},$:()=>({first:()=>({json:{id,company,business_date:'SYNTHETIC DATE'}})})});
 for(const co of ['AT4','SK8'])assert.equal(readyGate(10,co).length,1);for(const co of ['MR9','UFABET7M'])assert.equal(readyGate(10,co).length,0);assert.equal(readyGate(11,'AT4').length,0);assert.equal(readyGate(10,'AT4',null).length,0);
 assert.equal(ready.nodes.find(n=>n.name==='เริ่ม BBL หลังรอบหลักพร้อม').parameters.options.waitForSubWorkflow,false);
+const readyOutput=readyGate(10,'AT4')[0].json;assert.equal(readyOutput.worked,true);assert.equal(readyOutput.job_id,'SYNTHETIC');assert.ok(Number.isFinite(Date.parse(readyOutput.finished_at)));assert.deepEqual(Object.keys(readyOutput).sort(),['finished_at','job_id','worked']);
 console.log('PASS BBL base-ready event: arrival-during-main race is retried at successful main completion, original return and other company flows unchanged');

@@ -25,7 +25,8 @@ export const readyGateCode=`const now=$now.setZone('Asia/Bangkok');
 if(now.hour>=11)return [];
 const job=$('Supabase: จองหนึ่งงาน').first().json;
 if(!job.id||!['AT4','SK8'].includes(job.company))return [];
-return [{json:{reason:'bbl-base-ready-before-11',company:job.company,business_date:job.business_date}}];`;
+// Preserve the existing worker return contract if this is the last branch.
+return [{json:{worked:true,job_id:job.id,finished_at:new Date().toISOString()}}];`;
 export function readyBundle(){const b=ingestBundle();b.nodes[0]={id:'received-bbl-ready-gate-20261207',name:'รอบหลักพร้อมก่อน 11:00?',type:'n8n-nodes-base.code',typeVersion:2,position:[4000,1100],parameters:{jsCode:readyGateCode}};b.nodes[1].id='received-bbl-ready-call-20261207';b.nodes[1].name='เริ่ม BBL หลังรอบหลักพร้อม';b.nodes[1].position=[4260,1100];b.connections={[b.nodes[0].name]:{main:[[{node:b.nodes[1].name,type:'main',index:0}]]}};return b;}
 export function patchReady(w){const out=structuredClone(w),source=out.nodes.find(n=>n.name==='Supabase: ปิดงานสำเร็จ');assert.ok(source);const b=readyBundle();for(const n of b.nodes)if(!out.nodes.some(x=>x.name===n.name))out.nodes.push(n);Object.assign(out.connections,b.connections);const branch=out.connections[source.name].main[0];if(!branch.some(x=>x.node===b.nodes[0].name))branch.push({node:b.nodes[0].name,type:'main',index:0});return out;}
 export function patchResolver(w){const out=structuredClone(w),queue=out.nodes.find(n=>n.name==='Supabase: อ่าน BBL มาช้า');assert.ok(queue);queue.parameters.url=earlyQueueUrl;const bundle=resolverBundle(w);for(const n of bundle.nodes)if(!out.nodes.some(x=>x.name===n.name))out.nodes.push(n);Object.assign(out.connections,bundle.connections);return out;}
