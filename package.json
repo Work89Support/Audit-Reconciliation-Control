@@ -27,6 +27,7 @@
     "build:rounds": "node scripts/build-n8n-worker.mjs && node scripts/build-n8n-rounds.mjs",
     "test:audit-ui": "node --test tests/audit-row-identity.test.cjs tests/mc8-live-sheets.test.cjs tests/audit-workbook-export.test.cjs tests/quick-close-source.test.cjs tests/inline-audit-actions.test.cjs tests/exception-identity.test.mjs",
     "test:overview": "node tests/review-overview.test.cjs",
-    "test:background": "node tests/live-background-update.test.mjs"
+    "test:background": "node tests/live-background-update.test.mjs",
+    "test:bbl-arrival": "node tests/bbl-arrival-trigger.test.mjs"
   }
 }
