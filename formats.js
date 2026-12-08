@@ -612,7 +612,9 @@ const Formats = (() => {
       // Unwrap only that exact text envelope; retain raw cells and leading zeros.
       const mr9MonopayWithdrawal = provider === "MONOPAY" && dir === "withdraw"
         && normalizeCompany((meta && meta.subco) || company) === "MR9";
-      const celoxTransactionId = mr9MonopayWithdrawal
+      const threeXbJinlipayWithdrawal = provider === "JINLIPAY" && dir === "withdraw"
+        && normalizeCompany((meta && meta.subco) || company) === "3XB";
+      const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal
         ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1")
         : provider === "CELOX"
         ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1") : transactionId;

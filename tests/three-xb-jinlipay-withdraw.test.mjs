@@ -20,6 +20,14 @@ for(const source of sources){
  const bo=(extra={})=>({rowNo:1,source:'bo',formatCode:'bo_transaction_export',company:'3XB',account:'JINLIPAY',channel:'JINLIPAY',isPmChannel:true,date,sec:70500,minutePrecision:true,direction:'withdraw',amount:566,ref:'00012345',note:'Sapan: '+partial.providerRef,...extra});
  const rec=(stm,rows)=>Engine.reconcile(stm,rows,{toleranceDeposit:90,toleranceWithdraw:180,exactUniqueTolerance:600,rules:{crossDay:true,pmSuccessOnly:true,filterCarryForward:true}},[],null);
  assert.equal((await rec([partial],[bo()])).matched,1);
+ for(const status of ['PARTIAL','SUCCESSED']) {
+  const wrapped=parse({status,transactionId:'="00012345"'}).records[0];
+  assert.equal(wrapped.ref,'00012345');assert.equal(wrapped.transactionId,'00012345');
+  assert.equal((await rec([wrapped],[bo()])).matched,1,'Excel text envelope is not part of the transaction code');
+  assert.equal((await rec([wrapped],[bo({ref:'12345'})])).matched,0,'leading zeros remain significant');
+ }
+ assert.equal(parse({transactionId:'=SUM(1,2)'}).records[0].ref,'=SUM(1,2)','only exact text envelope is unwrapped');
+
  for(const patch of [{amount:600},{ref:'12345'},{ref:'WRONG'},{sec:70560},{company:'MR9'}])assert.equal((await rec([partial],[bo(patch)])).matched,0,'no forced fallback on '+JSON.stringify(patch));
  assert.equal((await rec([partial],[bo(),bo({rowNo:2})])).matched,0,'ambiguous BO stays reviewable');
  const twice=Formats.parse(`3XB_PM_JINLIPAY_W_${date}.csv`,[header,header.map(h=>input[h]??''),header.map(h=>input[h]??'')],date).records;assert.equal(twice.length,2);assert.equal((await rec(twice,[bo()])).matched,0,'physical repeats retained, never consume a BO twice');
