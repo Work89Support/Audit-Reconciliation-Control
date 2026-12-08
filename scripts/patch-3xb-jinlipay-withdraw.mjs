@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 export function patchJinlipayCode(code) {
+ if (code.includes('const threeXbStrictProvider =') && !code.includes('const threeXbJinlipayWithdrawal =')) {
+  const anchor='      const celoxTransactionId = mr9MonopayWithdrawal';
+  assert.equal(code.split(anchor).length-1,1,'JINLIPAY wrapped-reference anchor changed');
+  code=code.replace(anchor,'      const threeXbJinlipayWithdrawal = provider === "JINLIPAY" && dir === "withdraw"\n'
+   +'        && normalizeCompany((meta && meta.subco) || company) === "3XB";\n'
+   +'      const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal');
+ }
+ const legacyRef='? (mr9MonopayWithdrawal ? celoxTransactionId : transactionId)';
+ if (code.includes(legacyRef)) code=code.replace(legacyRef,'? (mr9MonopayWithdrawal || threeXbJinlipayWithdrawal ? celoxTransactionId : transactionId)');
  if (code.includes('const jinlipayWithdrawal =')) return code;
  if (!code.includes('const threeXbStrictProvider =')) return code;
  const replace=(a,b)=>{assert.equal(code.split(a).length-1,1,'JINLIPAY anchor changed: '+a);code=code.replace(a,b);};

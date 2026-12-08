@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {patchMonopayCode,patchMonopayWorkflow} from '../scripts/patch-mr9-monopay-quoted-id.mjs';
-const current=fs.readFileSync(new URL('../formats.js',import.meta.url),'utf8');
+// Build the historical MONOPAY patch fixture before the later JINLIPAY envelope rule.
+const current=fs.readFileSync(new URL('../formats.js',import.meta.url),'utf8')
+ .replace('      const threeXbJinlipayWithdrawal = provider === "JINLIPAY" && dir === "withdraw"\n        && normalizeCompany((meta && meta.subco) || company) === "3XB";\n','')
+ .replace('const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal','const celoxTransactionId = mr9MonopayWithdrawal');
 const extra='        if (mr9MonopayWithdrawal && !String(celoxTransactionId).trim() && !missing.includes("transactionId")) missing.push("transactionId");\n';
 const modern='      const mr9MonopayWithdrawal = provider === "MONOPAY" && dir === "withdraw"\n        && normalizeCompany((meta && meta.subco) || company) === "MR9";\n      const celoxTransactionId = mr9MonopayWithdrawal\n        ? String(transactionId).trim().replace(/^="([\\s\\S]*)"$/, "$1")\n        : provider === "CELOX"';
 const old=current.replace(modern,'      const celoxTransactionId = provider === "CELOX"').replace(extra,'');
