@@ -18,9 +18,20 @@ for(const hour of [0,3,8,10])assert.equal(gate(hour,[file()]).length,1);
 console.log('PASS BBL arrival graph: after source registration only, no idle polling, 11:00 fallback and main worker unchanged, allowlisted asynchronous resolver call, Thai cutoff, unrelated files ignored and idempotent patching');
 
 const worker={nodes:[{id:'finish',name:'Supabase: ปิดงานสำเร็จ',type:'n8n-nodes-base.httpRequest',parameters:{url:'SYNTHETIC finish_daily_recon_job'}},{id:'end',name:'จบรอบ Worker',type:'n8n-nodes-base.code',parameters:{jsCode:'SYNTHETIC ORIGINAL RETURN'}}],connections:{'Supabase: ปิดงานสำเร็จ':{main:[[{node:'จบรอบ Worker',type:'main',index:0}]]}},settings:{executionOrder:'v1'}};
-const ready=patchReady(worker);assert.deepEqual(patchReady(ready),ready);for(const n of worker.nodes)assert.deepEqual(ready.nodes.find(x=>x.id===n.id),n);assert.deepEqual(ready.settings,worker.settings);assert.equal(ready.connections['Supabase: ปิดงานสำเร็จ'].main[0][0].node,'จบรอบ Worker');
+const ready=patchReady(worker);assert.deepEqual(patchReady(ready),ready);for(const n of worker.nodes)assert.deepEqual(ready.nodes.find(x=>x.id===n.id),n);assert.deepEqual(ready.settings,worker.settings);assert.equal(ready.connections['Supabase: ปิดงานสำเร็จ'].main[0][0].node,'รอบหลักพร้อมก่อน 11:00?');
 const readyGate=(hour,company,id='SYNTHETIC')=>vm.runInNewContext('(function(){'+readyGateCode+'})()',{$now:{setZone:()=>({hour})},$:()=>({first:()=>({json:{id,company,business_date:'SYNTHETIC DATE'}})})});
-for(const co of ['AT4','SK8'])assert.equal(readyGate(10,co).length,1);for(const co of ['MR9','UFABET7M'])assert.equal(readyGate(10,co).length,0);assert.equal(readyGate(11,'AT4').length,0);assert.equal(readyGate(10,'AT4',null).length,0);
+for(const hour of [0,10,11,23])for(const co of ['3XB','AT4','FR8','MC8','MR9','PS8','SK8','UFABET7M','UR9']){
+ const output=readyGate(hour,co);assert.equal(output.length,1,'A successful company must never return zero control items');
+ const eligible=hour<11&&['AT4','SK8'].includes(co);assert.equal(output[0].json.check_received_bbl,eligible);
+ let node='รอบหลักพร้อมก่อน 11:00?',visits=[],calls=0;
+ while(node!=='จบรอบ Worker'){
+  assert(!visits.includes(node),'No loop or duplicate final receipt');visits.push(node);
+  if(node==='เริ่ม BBL หลังรอบหลักพร้อม')calls++;
+  const port=node==='ต้องเรียก BBL ก่อนคืนผล?'?(eligible?0:1):0;
+  const edges=ready.connections[node].main[port];assert.equal(edges.length,1);node=edges[0].node;
+ }
+ assert.equal(calls,eligible?1:0);assert.equal(node,'จบรอบ Worker','The original return must be last for every company/hour');
+}
+assert.equal(readyGate(10,'AT4',null)[0].json.check_received_bbl,false);
 assert.equal(ready.nodes.find(n=>n.name==='เริ่ม BBL หลังรอบหลักพร้อม').parameters.options.waitForSubWorkflow,false);
-const readyOutput=readyGate(10,'AT4')[0].json;assert.equal(readyOutput.worked,true);assert.equal(readyOutput.job_id,'SYNTHETIC');assert.ok(Number.isFinite(Date.parse(readyOutput.finished_at)));assert.deepEqual(Object.keys(readyOutput).sort(),['finished_at','job_id','worked']);
-console.log('PASS BBL base-ready event: arrival-during-main race is retried at successful main completion, original return and other company flows unchanged');
+console.log('PASS BBL base-ready event: both IF paths finish at the original return exactly once; all nine company/hour receipts survive; only eligible AT4/SK8 call the asynchronous resolver');
