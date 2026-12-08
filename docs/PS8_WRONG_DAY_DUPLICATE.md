@@ -1,0 +1,11 @@
+# Verified previous-day STM copies before the first run
+
+A previous-day STM sent under the current day's mail subject can be retained as supporting evidence without pausing the untouched current-day job. This extends the existing same-day duplicate rule; it does not correct transaction dates or delete a statement.
+
+Eligibility requires the same company, exact original filename/file stem, matching trusted Storage eTag and actual byte size, a parsed previous-day copy present in that day's completed result, and a separate active current-day statement for the same file stem. Legacy intake registered rounded KB sizes, so actual byte equality is checked against Storage while the original registry values remain untouched. Missing proof, different bytes/accounts, a replacement revision, an existing result/case/manual draft or any previous attempt keeps the original pause path.
+
+The latest selection revision is marked by the server as a verified pre-run duplicate. Clients cannot assert that flag. The raw file, original mail day, parsed evidence, historical result and cases are preserved. An independent hold is never lifted.
+
+`release_verified_wrong_day_duplicate` is a service-only forward repair for a copy already quarantined by the earlier rule. It requires the exact expected source/hold revisions, the original correction-created hold at revision 1, no previous work in the target day, the same verified evidence and no other managed revisions. It appends a new selection revision, releases only that company/day and queues its first run. The source revision retains the original quarantine requester; the separate audit event identifies the service operation and prior revisions. Identical retries return the receipt without adding revisions, changing cases or requeueing a started job.
+
+Test the migration with `tests/wrong-day-duplicate-db.test.mjs` against synthetic PostgreSQL. Existing same-day duplicate tests remain required. Do not run rollback experiments on production. Publish parser/SQL changes only after the current main round has drained, and record protected-result/case hashes before the scoped forward repair. Private exports and real-file evidence stay outside the repository.

@@ -637,10 +637,11 @@ const Formats = (() => {
       }
       const xbPolicy = XB_COMPANIES.has(subco) && (xbProviders.includes(provider) || threeXbOnlyProvider || mr9OnlyProvider);
       const celoxWithdrawal = subco === "3XB" && provider === "CELOX" && dir === "withdraw";
+      const jinlipayWithdrawal = subco === "3XB" && provider === "JINLIPAY" && dir === "withdraw";
       const partial = ["partial", "success-partial"].includes(status);
       // Partial payouts are a provider rule, not a company/date exception.
       // Unsupported partials must not pass the worker's "no successful rows" gate.
-      if (partial && (dir !== "withdraw" || !["AUTOPEER", "MYPAY"].includes(provider) && !celoxWithdrawal)) {
+      if (partial && (dir !== "withdraw" || !["AUTOPEER", "MYPAY"].includes(provider) && !celoxWithdrawal && !jinlipayWithdrawal)) {
         return drop("PARTIAL ต้องตรวจรูปแบบ Provider/ประเภทก่อน"), null;
       }
       // COREPAY/CP2 deposit exports used by 7M keep newly received rows as
@@ -660,10 +661,11 @@ const Formats = (() => {
         ? firstValue(f, r, dir === "deposit" ? (strictProviderFields ? ["paymentTime"] : ["paymentTime", "expiredTime"]) : ["updateTime"])
         : firstValue(f, r, ["paymentTime", "updateTime", "วันเวลาอัพเดต", "วันเวลา", "วันที่ทำรายการ", "วันที่", "requestTime"]);
       if (strictProviderFields) {
-        const required = dir === "deposit" ? ["customerId", "realAmount", "paymentTime"] : ["amount", "transactionId", "updateTime"];
+        const strictAmountColumn = dir === "deposit" ? "realAmount" : jinlipayWithdrawal ? "transferredAmount" : "amount";
+        const required = dir === "deposit" ? ["customerId", strictAmountColumn, "paymentTime"] : [strictAmountColumn, "transactionId", "updateTime"];
         const missing = required.filter(name => !String(valExact(f, r, name)).trim());
         if (mr9MonopayWithdrawal && !String(celoxTransactionId).trim() && !missing.includes("transactionId")) missing.push("transactionId");
-        const value = num(valExact(f, r, dir === "deposit" ? "realAmount" : "amount"));
+        const value = num(valExact(f, r, strictAmountColumn));
         if (missing.length || !stamp(timeSource.value) || !(value > 0)) {
           throw new Error(`${provider} แถว ${i + 1}: ข้อมูลสำคัญไม่ครบ/ไม่ถูกต้อง (${missing.join(", ") || "ยอดหรือเวลา"}) — ต้องตรวจไฟล์ก่อนกระทบยอด`);
         }
@@ -702,8 +704,8 @@ const Formats = (() => {
         && Number.isSafeInteger(Math.round(paidCents))
         && Math.round(paidCents) > 0
         && centNoise <= Math.min(0.000001, Math.max(1, Math.abs(paidCents)) * Number.EPSILON * 8);
-      if (celoxWithdrawal && (!validPaid || !String(valExact(f, r, "transferredAmount")).trim())) {
-        throw new Error(`CELOX ถอน แถว ${i + 1}: transferredAmount ต้องเป็นยอดจ่ายจริงที่ถูกต้อง ห้ามใช้ amount แทน`);
+      if ((celoxWithdrawal || jinlipayWithdrawal) && (!validPaid || !String(valExact(f, r, "transferredAmount")).trim())) {
+        throw new Error(`${provider} ถอน แถว ${i + 1}: transferredAmount ต้องเป็นยอดจ่ายจริงที่ถูกต้อง ห้ามใช้ amount แทน`);
       }
       if (partial && !validPaid) {
         return drop("PARTIAL ไม่มียอดจ่ายจริงที่ตรวจสอบได้"), null;
@@ -719,7 +721,7 @@ const Formats = (() => {
         : dir === "withdraw"
           ? ["transferredAmount", "ยอดโอนจริง", "จำนวนเงินถอน", "P2P จ่าย", "p2pจ่าย", "โอนจริง", "จำนวนเงิน", "รวมหักเงิน", "amount"]
           : ["โอนจริง", "จำนวนที่ได้รับ", "จำนวนเงินฝาก", "จำนวนเงิน", "amount", "สร้างฝาก", "realAmount"];
-      const xbAmountColumn = dir === "deposit" ? "realAmount" : ["AUTOPEER", "MYPAY"].includes(provider) || celoxWithdrawal ? "transferredAmount" : "amount";
+      const xbAmountColumn = dir === "deposit" ? "realAmount" : ["AUTOPEER", "MYPAY"].includes(provider) || celoxWithdrawal || jinlipayWithdrawal ? "transferredAmount" : "amount";
       const amountSource = xbPolicy
         ? firstValue(f, r, [xbAmountColumn])
         : firstValue(f, r, amountCandidates);
