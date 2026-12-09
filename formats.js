@@ -640,6 +640,12 @@ const Formats = (() => {
       const xbPolicy = XB_COMPANIES.has(subco) && (xbProviders.includes(provider) || threeXbOnlyProvider || mr9OnlyProvider);
       const celoxWithdrawal = subco === "3XB" && provider === "CELOX" && dir === "withdraw";
       const jinlipayWithdrawal = subco === "3XB" && provider === "JINLIPAY" && dir === "withdraw";
+      // 3XB CATPAY deposits settle only with the provider's successed status.
+      // Keep other providers and CATPAY withdrawals on their existing policy.
+      const threeXbCatpayDeposit = subco === "3XB" && provider === "CATPAY" && dir === "deposit";
+      if (threeXbCatpayDeposit && status !== "successed") {
+        return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ฝากรับเฉพาะ successed"), null;
+      }
       const partial = ["partial", "success-partial"].includes(status);
       // Partial payouts are a provider rule, not a company/date exception.
       // Unsupported partials must not pass the worker's "no successful rows" gate.
