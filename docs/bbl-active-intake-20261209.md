@@ -1,0 +1,9 @@
+# BBL arrival on the active mail-intake route
+
+The registry poller `CYfVlEavuli9k5Go` calls intake `zx7rCfldWHMkKJCf`. The BBL arrival hook had been installed only in intake `dYdOhdPijqIPLdRd`, so BBL received by the registry path was stored without calling the resolver. Confirm callers by workflow ID and exported Execute Workflow targets; a published intake with a similar display name does not prove route coverage.
+
+Install the existing, tested two-node arrival hook on both verified intake IDs. Use `scripts/patch-bbl-active-intake.mjs` with current private exports and validate all registry, mail-pull and round-intake callers using `verifyBblIntakeCoverage`. A missing target, disconnected hook, wrong resolver or partial installation must fail validation. Keep private exports outside Git.
+
+After successful source registration and mail-status update, AT4/SK8 BBL statement PDFs received before 11:00 Bangkok call only resolver `SvpSlxpjClQLXnWx`, asynchronously. The resolver's received-today queue still requires the existing eligible completed base result, source/revision checks and no hold. If the main result is still running, its existing successful-completion hook retries the received-file queue. The 11:00 schedule remains a fallback. The mail polling interval, source classification, Storage writes, main-worker reconciliation, parser, matching and closed-case guards stay unchanged.
+
+Release checks: export before/after; compare every original node and edge; validate the actual caller targets, published hook and base-ready hook; test relevant/irrelevant batches and zero-queue invocation without reimporting existing mail. A no-op resolver success proves the invocation path, not a future real mail arrival. Verify the next incoming event operationally before claiming future arrival timing was observed.
