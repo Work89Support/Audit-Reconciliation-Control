@@ -646,6 +646,10 @@ const Formats = (() => {
       if (threeXbCatpayDeposit && status !== "successed") {
         return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ฝากรับเฉพาะ successed"), null;
       }
+      const catpayWithdrawal = subco === "3XB" && provider === "CATPAY" && dir === "withdraw";
+      if (catpayWithdrawal && status !== "successed") {
+        return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ถอนรับเฉพาะ successed"), null;
+      }
       const partial = ["partial", "success-partial"].includes(status);
       // Partial payouts are a provider rule, not a company/date exception.
       // Unsupported partials must not pass the worker's "no successful rows" gate.
@@ -669,7 +673,7 @@ const Formats = (() => {
         ? firstValue(f, r, dir === "deposit" ? (strictProviderFields ? ["paymentTime"] : ["paymentTime", "expiredTime"]) : ["updateTime"])
         : firstValue(f, r, ["paymentTime", "updateTime", "วันเวลาอัพเดต", "วันเวลา", "วันที่ทำรายการ", "วันที่", "requestTime"]);
       if (strictProviderFields) {
-        const strictAmountColumn = dir === "deposit" ? "realAmount" : jinlipayWithdrawal ? "transferredAmount" : "amount";
+        const strictAmountColumn = dir === "deposit" ? "realAmount" : (jinlipayWithdrawal || catpayWithdrawal) ? "transferredAmount" : "amount";
         const required = dir === "deposit" ? ["customerId", strictAmountColumn, "paymentTime"] : [strictAmountColumn, "transactionId", "updateTime"];
         const missing = required.filter(name => !String(valExact(f, r, name)).trim());
         if (mr9MonopayWithdrawal && !String(celoxTransactionId).trim() && !missing.includes("transactionId")) missing.push("transactionId");
@@ -712,7 +716,7 @@ const Formats = (() => {
         && Number.isSafeInteger(Math.round(paidCents))
         && Math.round(paidCents) > 0
         && centNoise <= Math.min(0.000001, Math.max(1, Math.abs(paidCents)) * Number.EPSILON * 8);
-      if ((celoxWithdrawal || jinlipayWithdrawal) && (!validPaid || !String(valExact(f, r, "transferredAmount")).trim())) {
+      if ((celoxWithdrawal || jinlipayWithdrawal || catpayWithdrawal) && (!validPaid || !String(valExact(f, r, "transferredAmount")).trim())) {
         throw new Error(`${provider} ถอน แถว ${i + 1}: transferredAmount ต้องเป็นยอดจ่ายจริงที่ถูกต้อง ห้ามใช้ amount แทน`);
       }
       if (partial && !validPaid) {
@@ -729,7 +733,7 @@ const Formats = (() => {
         : dir === "withdraw"
           ? ["transferredAmount", "ยอดโอนจริง", "จำนวนเงินถอน", "P2P จ่าย", "p2pจ่าย", "โอนจริง", "จำนวนเงิน", "รวมหักเงิน", "amount"]
           : ["โอนจริง", "จำนวนที่ได้รับ", "จำนวนเงินฝาก", "จำนวนเงิน", "amount", "สร้างฝาก", "realAmount"];
-      const xbAmountColumn = dir === "deposit" ? "realAmount" : ["AUTOPEER", "MYPAY"].includes(provider) || celoxWithdrawal || jinlipayWithdrawal ? "transferredAmount" : "amount";
+      const xbAmountColumn = dir === "deposit" ? "realAmount" : ["AUTOPEER", "MYPAY"].includes(provider) || celoxWithdrawal || jinlipayWithdrawal || catpayWithdrawal ? "transferredAmount" : "amount";
       const amountSource = xbPolicy
         ? firstValue(f, r, [xbAmountColumn])
         : firstValue(f, r, amountCandidates);

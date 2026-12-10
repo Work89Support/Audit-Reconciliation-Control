@@ -34,8 +34,8 @@ for(const [provider,label,aliases] of [
  assert.equal(Registry.matchFile(`3xbet_${provider}(P2P)_ฝาก.xlsx`).match?.provider,provider);
  const dep=parse().records[0],wd=parse({amount:400,transferredAmount:400},'W').records[0];
  assert.equal(dep.account,provider);assert.equal(dep.amount,300);assert.equal(dep.amountColumn,'realAmount');assert.equal(dep.timeColumn,'paymentTime');assert.equal(dep.memberCode,'synthetic-user');assert.equal(dep.sec,43362);
- assert.equal(wd.amount,400);assert.equal(wd.amountColumn,provider==='JINLIPAY'?'transferredAmount':'amount');assert.equal(wd.timeColumn,'updateTime');assert.equal(wd.ref,'7654321');
- for(const [field,dir] of [['paymentTime','D'],['realAmount','D'],['customerId','D'],['updateTime','W'],['transactionId','W'],[provider==='JINLIPAY'?'transferredAmount':'amount','W']])assert.throws(()=>parse({[field]:''},dir),new RegExp(provider));
+ assert.equal(wd.amount,400);assert.equal(wd.amountColumn,'transferredAmount');assert.equal(wd.timeColumn,'updateTime');assert.equal(wd.ref,'7654321');
+ for(const [field,dir] of [['paymentTime','D'],['realAmount','D'],['customerId','D'],['updateTime','W'],['transactionId','W'],['transferredAmount','W']])assert.throws(()=>parse({[field]:''},dir),new RegExp(provider));
  assert.throws(()=>parse({realAmount:'n/a'}),new RegExp(provider));
  assert.throws(()=>parse({paymentTime:'invalid'}),new RegExp(provider));
  for(const co of ['MR9','UR9','AT4','UFABET7M'])assert.throws(()=>parse({},'D',co),/เฉพาะ 3XB/);

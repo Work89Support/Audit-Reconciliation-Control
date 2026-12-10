@@ -15,7 +15,7 @@ for(const source of sources){
  for(const patch of [{transferredAmount:''},{transferredAmount:'bad'},{transferredAmount:0},{transferredAmount:-1},{transferredAmount:'1.001'},{transactionId:''},{updateTime:'bad'}])assert.throws(()=>parse(patch),/JINLIPAY/);
  assert.equal(parse({status:'PARTIAL'},'D').records.length,0,'deposit partial policy unchanged');
  const dep=parse({status:'SUCCESSED'},'D').records[0];assert.equal(dep.amount,321);assert.equal(dep.amountColumn,'realAmount');
- const cat=parse({provider:'catpay',status:'SUCCESSED'},'W','CATPAY').records[0];assert.equal(cat.amount,600);assert.equal(cat.amountColumn,'amount');assert.equal(parse({provider:'catpay'},'W','CATPAY').records.length,0);
+ const cat=parse({provider:'catpay',status:'SUCCESSED'},'W','CATPAY').records[0];assert.equal(cat.amount,566);assert.equal(cat.amountColumn,'transferredAmount');assert.equal(parse({provider:'catpay'},'W','CATPAY').records.length,0);
  for(const co of ['MR9','UR9','AT4','UFABET7M'])assert.throws(()=>parse({},'W','JINLIPAY',co),/เฉพาะ 3XB/);
  const bo=(extra={})=>({rowNo:1,source:'bo',formatCode:'bo_transaction_export',company:'3XB',account:'JINLIPAY',channel:'JINLIPAY',isPmChannel:true,date,sec:70500,minutePrecision:true,direction:'withdraw',amount:566,ref:'00012345',note:'Sapan: '+partial.providerRef,...extra});
  const rec=(stm,rows)=>Engine.reconcile(stm,rows,{toleranceDeposit:90,toleranceWithdraw:180,exactUniqueTolerance:600,rules:{crossDay:true,pmSuccessOnly:true,filterCarryForward:true}},[],null);
