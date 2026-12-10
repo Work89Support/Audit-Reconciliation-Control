@@ -614,7 +614,9 @@ const Formats = (() => {
         && normalizeCompany((meta && meta.subco) || company) === "MR9";
       const threeXbJinlipayWithdrawal = provider === "JINLIPAY" && dir === "withdraw"
         && normalizeCompany((meta && meta.subco) || company) === "3XB";
-      const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal
+      const threeXbCatpayWithdrawal = provider === "CATPAY" && dir === "withdraw"
+        && normalizeCompany((meta && meta.subco) || company) === "3XB";
+      const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal || threeXbCatpayWithdrawal
         ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1")
         : provider === "CELOX"
         ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1") : transactionId;

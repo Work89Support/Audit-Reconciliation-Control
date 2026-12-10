@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {patchMonopayCode,patchMonopayWorkflow} from '../scripts/patch-mr9-monopay-quoted-id.mjs';
-// Build the historical MONOPAY patch fixture before the later JINLIPAY envelope rule.
+// Build the historical MONOPAY patch fixture before later provider envelope rules.
 const current=fs.readFileSync(new URL('../formats.js',import.meta.url),'utf8')
+ .replace('      const threeXbCatpayWithdrawal = provider === "CATPAY" && dir === "withdraw"\n        && normalizeCompany((meta && meta.subco) || company) === "3XB";\n','')
+ .replace(' || threeXbCatpayWithdrawal','')
  .replace('      const threeXbJinlipayWithdrawal = provider === "JINLIPAY" && dir === "withdraw"\n        && normalizeCompany((meta && meta.subco) || company) === "3XB";\n','')
  .replace('const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal','const celoxTransactionId = mr9MonopayWithdrawal');
 const extra='        if (mr9MonopayWithdrawal && !String(celoxTransactionId).trim() && !missing.includes("transactionId")) missing.push("transactionId");\n';
