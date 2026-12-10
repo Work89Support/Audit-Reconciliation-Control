@@ -9,10 +9,19 @@ const after = `      const threeXbCatpayWithdrawal = provider === "CATPAY" && di
 export function patchCatpayWithdrawalRef(code) {
   if (code.includes('const threeXbCatpayWithdrawal =')) {
     assert.ok(code.includes(after), 'CATPAY reference policy drifted');
-    return code;
+  } else {
+    assert.equal(code.split(before).length - 1, 1, 'CATPAY reference anchor drifted');
+    code = code.replace(before, after);
   }
-  assert.equal(code.split(before).length - 1, 1, 'CATPAY reference anchor drifted');
-  return code.replace(before, after);
+  // Existing live wrappers specialize CELOX in a separate reference branch.
+  const legacy = '? (mr9MonopayWithdrawal || threeXbJinlipayWithdrawal ? celoxTransactionId : transactionId)';
+  if (code.includes(legacy)) {
+    assert.equal(code.split(legacy).length - 1, 1, 'CATPAY legacy reference anchor drifted');
+    code = code.replace(legacy, '? (mr9MonopayWithdrawal || threeXbJinlipayWithdrawal || threeXbCatpayWithdrawal ? celoxTransactionId : transactionId)');
+  } else {
+    assert.ok(code.includes('? celoxTransactionId : transactionRef;') || code.includes('threeXbCatpayWithdrawal ? celoxTransactionId : transactionId)'), 'Unknown CATPAY reference branch');
+  }
+  return code;
 }
 export function patchCatpayWithdrawalRefWorkflow(workflow) {
   const out = structuredClone(workflow);

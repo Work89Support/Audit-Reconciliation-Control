@@ -46,6 +46,12 @@ for(const code of copies){
 assert.equal(patchCatpayWithdrawCode(fs.readFileSync('formats.js','utf8')),fs.readFileSync('formats.js','utf8'));
 assert.equal(patchCatpayWithdrawalRef(fs.readFileSync('formats.js','utf8')),fs.readFileSync('formats.js','utf8'));
 assert.throws(()=>patchCatpayWithdrawalRef('unknown parser'),/anchor drifted/);
+const legacyRef=fs.readFileSync('formats.js','utf8')
+ .replace('["CELOX", "MONOPAY", "CATPAY", "JINLIPAY"].includes(provider)', '["MONOPAY", "CATPAY", "JINLIPAY"].includes(provider)')
+ .replace('? celoxTransactionId : transactionRef;', '? (mr9MonopayWithdrawal || threeXbJinlipayWithdrawal ? celoxTransactionId : transactionId) : provider === "CELOX" && dir === "withdraw" ? celoxTransactionId : transactionRef;');
+const patchedLegacy=patchCatpayWithdrawalRef(legacyRef);
+assert.ok(patchedLegacy.includes('threeXbCatpayWithdrawal ? celoxTransactionId : transactionId)'));
+assert.equal(patchCatpayWithdrawalRef(patchedLegacy),patchedLegacy);
 assert.throws(()=>patchCatpayWithdrawCode('unrecognized parser'),/anchor drifted/);
 for(const path of ['n8n/audit-headless-worker.json','n8n/audit-round-worker.json','n8n/audit-account-recheck.json']){
   const w=JSON.parse(fs.readFileSync(path));assert.deepEqual(patchCatpayWithdrawWorkflow(w),w);
