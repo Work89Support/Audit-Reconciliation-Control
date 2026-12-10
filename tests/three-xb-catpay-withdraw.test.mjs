@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {patchCatpayWithdrawCode,patchCatpayWithdrawWorkflow,catpayWithdrawPolicy} from '../scripts/patch-3xb-catpay-withdraw.mjs';
+import {patchCatpayWithdrawalRef,patchCatpayWithdrawalRefWorkflow} from '../scripts/patch-3xb-catpay-withdraw-ref.mjs';
 const date='2026-12-09';
 const headers=['id','provider','status','transactionId','updateTime','transferredAmount','amount','fee','requestTime','customerId','realAmount','paymentTime'];
 const input={id:'SYNTHETIC-ORDER',provider:'catpay',status:'SUCCESSED',transactionId:'00012345',updateTime:date+' 12:03:52',transferredAmount:888,amount:900,fee:12,requestTime:date+' 12:00:00',customerId:'SYNTHETIC-USER',realAmount:321,paymentTime:date+' 12:01:22'};
@@ -23,6 +24,16 @@ for(const code of copies){
   const bo=(patch={})=>({rowNo:1,source:'bo',formatCode:'bo_transaction_export',company:'3XB',date,sec:43380,minutePrecision:true,direction:'withdraw',amount:888,account:'CATPAY',channel:'CATPAY',isPmChannel:true,ref:'00012345',raw:'SYNTHETIC BO',...patch});
   const rec=(pm,rows)=>Engine.reconcile(pm,rows,settings,[],null);
   assert.equal((await rec([row],[bo()])).matched,1);
+  const wrapped=parse({transactionId:'="00012345"'}).records[0];
+  assert.equal(wrapped.transactionId,'00012345');
+  assert.equal(wrapped.ref,'00012345');
+  assert.ok(wrapped.raw.includes('="00012345"'),'Raw evidence retains the original envelope');
+  assert.equal((await rec([wrapped],[bo()])).matched,1,'Exact Excel text envelope is equivalent to the plain BO ID');
+  assert.equal((await rec([wrapped],[bo({ref:'12345'})])).matched,0,'Leading zeros remain significant');
+  for(const ref of ['=00012345','="00012345','00012345"','="00012345"&"x"']) {
+    assert.equal((await rec(parse({transactionId:ref}).records,[bo()])).matched,0,'Malformed or expression-like IDs cannot become valid BO IDs');
+  }
+  assert.equal(parse({transactionId:'="00012345"'},'D').records[0].transactionId,'="00012345"','Deposit reference policy is unchanged');
   for(const patch of [{ref:'12345'},{ref:'OTHER'},{amount:900},{sec:43440},{account:'JINLIPAY',channel:'JINLIPAY'},{company:'MR9'}])assert.equal((await rec([row],[bo(patch)])).matched,0,'All three matching fields and scope are mandatory');
   assert.equal((await rec([row],[bo({sec:row.sec,minutePrecision:false})])).matched,1);
   assert.equal((await rec([row],[bo({sec:row.sec+1,minutePrecision:false})])).matched,0,'Seconds remain significant when both sources have seconds');
@@ -33,10 +44,14 @@ for(const code of copies){
   for(const co of ['MR9','AT4','SK8','UFABET7M'])assert.throws(()=>parse({},'W','CATPAY',co),/เฉพาะ 3XB/);
 }
 assert.equal(patchCatpayWithdrawCode(fs.readFileSync('formats.js','utf8')),fs.readFileSync('formats.js','utf8'));
+assert.equal(patchCatpayWithdrawalRef(fs.readFileSync('formats.js','utf8')),fs.readFileSync('formats.js','utf8'));
+assert.throws(()=>patchCatpayWithdrawalRef('unknown parser'),/anchor drifted/);
 assert.throws(()=>patchCatpayWithdrawCode('unrecognized parser'),/anchor drifted/);
 for(const path of ['n8n/audit-headless-worker.json','n8n/audit-round-worker.json','n8n/audit-account-recheck.json']){
   const w=JSON.parse(fs.readFileSync(path));assert.deepEqual(patchCatpayWithdrawWorkflow(w),w);
   assert.equal(w.nodes.filter(n=>n.parameters?.jsCode?.includes(catpayWithdrawPolicy)).length,2);
+  assert.deepEqual(patchCatpayWithdrawalRefWorkflow(w),w);
 }
 if(exported)assert.deepEqual(patchCatpayWithdrawWorkflow(exported),exported);
+if(exported)assert.deepEqual(patchCatpayWithdrawalRefWorkflow(exported),exported);
 console.log('PASS CATPAY withdrawals: successed only, transactionId/updateTime/transferredAmount, no amount/fee fallback, strict evidence, exact matching, ambiguity/repeat protection and auto/manual parity');
