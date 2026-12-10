@@ -22,3 +22,5 @@
 .mc8-grid tr.mc8-success td.pm:last-child{background:#f7fbff}
 .mc8-grid tr.mc8-success td.bo:last-child{background:#f7fcf9}
 .mc8-grid tr.mc8-success td:is([title="ปิดได้ทันที"],[title="ปิดเคสแล้ว"],[title="แจ้งข้อมูล · ไม่ต้องยืนยัน"]){background:#e2f0d9;color:#375623;font-weight:700}
+
+.mc8-grid button.mc8-pending-approval:disabled{font:inherit;margin-left:8px;padding:5px 9px;border:1px solid #cbd5e1;border-radius:6px;background:#eef2f6;color:#596777;opacity:1;cursor:default}
