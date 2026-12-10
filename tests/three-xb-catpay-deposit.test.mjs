@@ -17,7 +17,7 @@ const settings={toleranceDeposit:90,toleranceWithdraw:180,exactUniqueTolerance:6
 const bo={rowNo:1,source:'bo',formatCode:'bo_transaction_export',company:'3XB',date,sec:19*3600+37*60,minutePrecision:true,direction:'deposit',amount:100,account:'CATPAY',channel:'CATPAY',isPmChannel:true,memberCode:'SYNTHETIC-U',ref:'SYNTHETIC-BO',raw:'SYNTHETIC BO'};
 assert.equal((await Engine.reconcile([dep],[bo],settings,[],null)).matched,1);
 for(const patch of [{memberCode:'OTHER'},{amount:999},{sec:19*3600+38*60},{account:'JINLIPAY',channel:'JINLIPAY'}])assert.equal((await Engine.reconcile([dep],[{...bo,...patch}],settings,[],null)).matched,0);
-assert.equal(parse({status:'success'},'W').records.length,1,'CATPAY withdrawal status policy unchanged');
+assert.equal(parse({status:'success'},'W').records.length,0,'CATPAY withdrawals now also require successed');
 assert.equal(parse({provider:'jinlipay',status:'success'}).records.length,1,'JINLIPAY deposit policy unchanged');
 for(const field of ['customerId','realAmount','paymentTime'])assert.throws(()=>parse({[field]:''}),/CATPAY/,'never substitute fallback columns');
 const canonical=fs.readFileSync('formats.js','utf8');assert.equal(patchCatpayDepositCode(canonical),canonical,'idempotent patch');
