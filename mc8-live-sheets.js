@@ -310,7 +310,7 @@
     )).map(e=>({...e,code:displayedCaseCode(e,fallbackCompany,data?.run?.business_date)}));
     // Verified duplicate alerts are retained in case history/Audit Log, not
     // rendered as additional financial transactions in sheets and exports.
-    const pairRows=pairs.map((p,index)=>{const bo=normalizedBo(p.customer?.bo,'',data.boOperators?.[`${p.bo?.fileId}|${p.bo?.row}`]),company=p.company||fallbackCompany,account=p.account||'ไม่ระบุ PM',boAccountLabel=COMPANIES.includes(company)?String(bo.bank||'').trim():'';return {key:`pair-${index}`,isPair:true,kind:'matched',company,account,...(boAccountLabel?{boAccountLabel}:{}),direction:directionOf(p.direction),bo,pm:normalizedPm(p.customer?.stm,p.stm?.raw,bo.providerReference),boAmount:p.boAmount??p.amount,pmAmount:p.stmAmount??p.amount,boTime:stamp(p.bo),pmTime:stamp(p.stm),boDate:p.bo?.date||'',pmDate:p.stm?.date||'',crossDay:!!p.crossDay||!!(p.bo?.date&&p.stm?.date&&p.bo.date!==p.stm.date),reason:p.method||'ผลจับคู่ที่บันทึกไว้',boSource:p.bo,pmSource:p.stm,code:`คู่ ${index+1}`,exType:''};});
+    const pairRows=pairs.map((p,index)=>{const bo=normalizedBo(p.customer?.bo,'',data.boOperators?.[`${p.bo?.fileId}|${p.bo?.row}`]),company=p.company||fallbackCompany,account=p.account||'ไม่ระบุ PM',boAccountLabel=COMPANIES.includes(company)?String(bo.bank||'').trim():'';return {key:`pair-${index}`,isPair:true,kind:'matched',company,account,...(boAccountLabel?{boAccountLabel}:{}),direction:directionOf(p.direction),bo,pm:normalizedPm(p.customer?.stm,p.stm?.raw,bo.providerReference),boAmount:p.boAmount??p.amount,pmAmount:p.stmAmount??p.amount,boTime:stamp(p.bo),pmTime:stamp(p.stm),boDate:p.bo?.date||'',pmDate:p.stm?.date||'',crossDay:!!p.crossDay||!!(p.bo?.date&&p.stm?.date&&p.bo.date!==p.stm.date),reason:p.method||'ผลจับคู่ที่บันทึกไว้',catpayTimeToleranceSec:p.catpayTimeToleranceSec,boSource:p.bo,pmSource:p.stm,code:`คู่ ${index+1}`,exType:''};});
     const caseRows=cases.map(e=>{const bo=normalizedBo(e.customer_details?.bo,e.bo_raw,data.boOperators?.[`${e.customer_details?.source_rows?.bo?.fileId}|${e.customer_details?.source_rows?.bo?.row}`]),company=e.company||fallbackCompany,account=e.account||'ไม่ระบุ PM',boAccountLabel=COMPANIES.includes(company)?String(bo.bank||'').trim():'';return {key:e.id||e.primaryRowKey,isPair:false,kind:e.status==='closed'?'closed':e.status==='pending_next_day'?'pending_next_day':'review',company,account,...(boAccountLabel?{boAccountLabel}:{}),direction:directionOf(e.direction),bo,pm:normalizedPm(e.customer_details?.stm,e.stm_raw,bo.providerReference),boAmount:e.system_amount,pmAmount:e.bank_amount,boTime:[e.bo_date,e.bo_time].filter(Boolean).join(' '),pmTime:[e.stm_date,e.stm_time].filter(Boolean).join(' '),boDate:e.bo_date||'',pmDate:e.stm_date||'',crossDay:e.ex_type==='cross_day'||!!(e.bo_date&&e.stm_date&&e.bo_date!==e.stm_date),reason:e.resolution_note||e.detail||e.type_name||e.ex_type||'',boRaw:e.bo_raw||'',pmRaw:e.stm_raw||'',code:displayedCaseCode(e,fallbackCompany,data?.run?.business_date),exType:e.ex_type||'',case:e};});
     // A closed BBL carry-over is history of an existing matched transaction,
     // not another BO row. Link only a unique, fully identified saved pair.
@@ -964,11 +964,26 @@
       amount:row.pmSource?.amountColumn||'จำนวนเงิน',
     };
     const time=row.pmSource?.noTime?'ไม่มีเวลาใน STM':row.pmSource?.timeColumn||(ant?'รอยืนยันช่องเวลา ANT':row.direction==='withdraw'?'updateTime':'paymentTime');
-    const amount=row.pmSource?.amountColumn||(ant?'รอยืนยันช่องยอด ANT':row.direction==='deposit'?'realAmount':/^(AT|M)$/.test(providerOf(row.account))?'transferredAmount':'amount');
+    const amount=row.pmSource?.amountColumn||(ant?'รอยืนยันช่องยอด ANT':row.direction==='deposit'?'realAmount':row.company==='3XB'&&/CATPAY/i.test(row.account)?'transferredAmount':/^(AT|M)$/.test(providerOf(row.account))?'transferredAmount':'amount');
     return {time,amount};
+  }
+  function catpayCaseExplanation(item){
+    if(String(item?.company||'').toUpperCase()!=='3XB'||!/CATPAY/i.test(String(item?.account||'')))return '';
+    const check=(item.customerDetails||item.customer_details)?.matchingCheck;
+    if(check?.policy==='catpay-time-window-v1'&&check.message)return check.message;
+    const deposit=directionOf(item.direction)==='deposit',type=item.type||item.ex_type;
+    const identity=deposit?'customerId / User':'transactionId / รหัส';
+    const fields=`${identity} + ${deposit?'realAmount':'transferredAmount'} + ${deposit?'paymentTime':'updateTime'}`;
+    if(type==='missing_stm'||type==='missing_bo')return `ผลตรวจเดิม: ยังไม่พบคู่ ${type==='missing_stm'?'PM':'BO'} ที่ผ่าน ${fields} ครบ — ยังสรุปว่าเวลาเกินกรอบไม่ได้`;
+    return `ผลตรวจเดิม: ${item.typeName||item.type_name||type||'รอตรวจ'} — ต้องตรวจ ${fields} และคู่ซ้ำ/กำกวม ไม่สรุปจากเกณฑ์เวลาอย่างเดียว`;
   }
   function sourceCondition(row){
     if(row.waiting)return row.reason;
+    const catpay=row.company==='3XB'&&/CATPAY/i.test(row.account||'');
+    if(catpay&&row.isPair&&Number.isFinite(row.catpayTimeToleranceSec)){
+      const source=sourceColumns(row),identity=row.direction==='deposit'?'customerId / User':'transactionId / รหัส';
+      return `CATPAY: ${identity} และ ${source.amount} ตรงกัน · ${source.time} ต่าง ${secondsBetween(row)} · กรอบ ${row.catpayTimeToleranceSec} วินาที · คู่เดียวไม่กำกวม`;
+    }
     const s=sourceColumns(row),source=row.pmSource||{},balance=n=>n===null||n===undefined||n===''?'—':Number(n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
     const noTimeContext=source.noTime&&source.fileId
       ? [`STM ไฟล์ ${source.fileName||source.fileId}`,
@@ -978,7 +993,8 @@
           source.previousBalance!=null?`ก่อนหน้า ${balance(source.previousBalance)}`:'',
           source.nextBalance!=null?`ถัดไป ${balance(source.nextBalance)}`:''].filter(Boolean).join(' · ')
       :'';
-    return [row.reason||'',`เวลา PM: ${s.time}`,`ยอด PM: ${s.amount}`,noTimeContext].filter(Boolean).join(' · ');
+    const reason=catpay&&row.case&&row.kind!=='closed'?catpayCaseExplanation(row.case):row.reason||'';
+    return [reason,`เวลา PM: ${s.time}`,`ยอด PM: ${s.amount}`,noTimeContext].filter(Boolean).join(' · ');
   }
   function allExportRow(row,complete){
     const status=auditStatus(row,complete),bo=row.bo||{},pm=row.pmDisplay||row.pm||{};
@@ -1427,6 +1443,6 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
     };
     load();
   }
-  root.MC8LiveSheets={mount,resultComplete,bayStatementDisplayRecords,hydrateBoOperators,hydrateBayStatementDisplay,bayStatementDisplay,informationSheets,rowsOf,accountReviewGroups,holdForAccount,filter,filterAndSortEntries,columnMatch,providerOf,sheetOf,summarize,summaries,auditStatus,canOpenRealCase,buildAuditExportSheets,tableView,providerHeader,providerFooter,pmAmountHeader,COMPANIES,SHEETS,ALL_HEADERS,STATEMENT_HEADERS};
+  root.MC8LiveSheets={mount,catpayCaseExplanation,resultComplete,bayStatementDisplayRecords,hydrateBoOperators,hydrateBayStatementDisplay,bayStatementDisplay,informationSheets,rowsOf,accountReviewGroups,holdForAccount,filter,filterAndSortEntries,columnMatch,providerOf,sheetOf,summarize,summaries,auditStatus,canOpenRealCase,buildAuditExportSheets,tableView,providerHeader,providerFooter,pmAmountHeader,COMPANIES,SHEETS,ALL_HEADERS,STATEMENT_HEADERS};
   if(typeof module!=='undefined')module.exports=root.MC8LiveSheets;
 })(typeof window==='undefined'?globalThis:window);

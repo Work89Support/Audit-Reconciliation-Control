@@ -721,14 +721,22 @@ const Engine = (() => {
     // 3XB CATPAY/JINLIPAY ต้องตรงครบสามช่อง ไม่ใช้ Sapan หรือยอดอย่างเดียวข้ามกฎ
     const threeXbNewProviders = new Set(["CATPAY", "JINLIPAY"]);
     const newProviderOf = r => String(r.account || r.channel || "").toUpperCase();
+    // CATPAY uses the configured deposit/withdrawal window, including minute
+    // boundaries. Missing/invalid configuration fails closed at zero seconds.
+    const catpayTimeTolerance = direction => {
+      const value = direction === "withdraw" ? settings.toleranceWithdraw : settings.toleranceDeposit;
+      return value !== null && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
+    };
     const threeXbNewProviderFieldsMatch = (s, b) => {
       const provider = newProviderOf(s);
       if (!threeXbNewProviders.has(provider) || provider !== newProviderOf(b)
         || auditCompanyOf(s) !== "3XB" || auditCompanyOf(b) !== "3XB"
         || s.direction !== b.direction || !s.date || s.date !== b.date
         || !Number.isFinite(s.sec) || !Number.isFinite(b.sec)
-        || (s.minutePrecision === false && b.minutePrecision === false
-          ? s.sec !== b.sec : Math.floor(s.sec / 60) !== Math.floor(b.sec / 60))
+        || (provider === "CATPAY"
+          ? s.noTime || b.noTime || timeDistance(s, b) > catpayTimeTolerance(s.direction)
+          : s.minutePrecision === false && b.minutePrecision === false
+            ? s.sec !== b.sec : Math.floor(s.sec / 60) !== Math.floor(b.sec / 60))
         || !Number.isFinite(s.amount) || s.amount <= 0 || s.amount !== b.amount) return false;
       if (s.direction === "deposit") {
         const user = memberIdentityText(s.memberCode);
@@ -750,6 +758,42 @@ const Engine = (() => {
       if (![s, b].some(r => threeXbNewProviders.has(newProviderOf(r)))) return true;
       const candidates = threeXbNewByStatement.get(s) || [];
       return candidates.length === 1 && candidates[0] === b && threeXbNewByBo.get(b) === 1;
+    };
+    const catpayReviewCheck = (s, b) => {
+      const src = s || b;
+      if (newProviderOf(src) !== "CATPAY" || auditCompanyOf(src) !== "3XB") return null;
+      const deposit = src.direction === "deposit", side = s ? "BO" : "PM";
+      const identityField = deposit ? "customerId / User" : "transactionId / รหัส";
+      const amountField = deposit ? "realAmount" : "transferredAmount";
+      const timeField = deposit ? "paymentTime" : "updateTime";
+      const toleranceSec = catpayTimeTolerance(src.direction);
+      const result = (code, reason, differenceSec = null) => ({
+        policy: "catpay-time-window-v1", code, toleranceSec, differenceSec,
+        identityField, amountField, timeField,
+        message: `CATPAY ${deposit ? "ฝาก" : "ถอน"}: ${reason}`,
+      });
+      const peers = (s ? boRecords : stmRecords).filter(other => newProviderOf(other) === "CATPAY"
+        && auditCompanyOf(other) === "3XB" && other.direction === src.direction);
+      const sourceIdentity = deposit ? memberIdentityText(src.memberCode) : identityText(s ? src.transactionId : src.ref);
+      if (!sourceIdentity) return result("identity_missing", `ไม่มี ${identityField} สำหรับตรวจคู่`);
+      if (!peers.length) return result("counterpart_missing", `ไม่พบรายการฝั่ง ${side} ของบัญชีและประเภทนี้ — ยังเปรียบเทียบเวลาไม่ได้`);
+      const identified = peers.filter(other => (deposit ? memberIdentityText(other.memberCode)
+        : identityText(s ? other.ref : other.transactionId)) === sourceIdentity);
+      if (!identified.length) return result("identity_not_found", `ไม่พบ ${identityField} ตรงกันในฝั่ง ${side}`);
+      const dated = identified.filter(other => src.date && other.date === src.date);
+      if (!dated.length) return result("date_mismatch", `พบ ${identityField} ตรงกัน แต่วันที่ไม่ตรง`);
+      const amounts = dated.filter(other => Number.isFinite(other.amount) && other.amount === src.amount);
+      if (!amounts.length) return result("amount_mismatch", `พบ ${identityField} ตรงกัน แต่ยอด ${amountField} ไม่ตรงกับจำนวน BO`);
+      const timed = amounts.filter(other => !src.noTime && !other.noTime && Number.isFinite(src.sec) && Number.isFinite(other.sec));
+      if (!timed.length) return result("time_missing", `ไม่มีเวลา ${timeField} หรือเวลา BO ครบสองฝั่ง — ยังสรุปว่าเกินกรอบเวลาไม่ได้`);
+      const nearest = timed.reduce((best, other) => Math.min(best, timeDistance(src, other)), Infinity);
+      const within = timed.filter(other => timeDistance(src, other) <= toleranceSec);
+      if (!within.length) return result("time_window_exceeded", `${identityField} และยอดตรง แต่เวลา ${timeField} กับ BO ต่าง ${nearest} วินาที เกินกรอบ ${toleranceSec} วินาที`, nearest);
+      const ambiguous = within.length !== 1 || (s
+        ? threeXbNewByBo.get(within[0]) !== 1
+        : (threeXbNewByStatement.get(within[0]) || []).length !== 1);
+      if (ambiguous) return result("ambiguous", `พบหลายคู่ในกรอบ ${toleranceSec} วินาที — ต้องตรวจคู่ซ้ำ/กำกวม ไม่เลือกจากยอดหรือเวลาอย่างเดียว`, nearest);
+      return result("review_required", `พบคู่ในกรอบ ${toleranceSec} วินาที แต่ยังไม่ผ่านการตรวจครบทุกข้อ — คงไว้ตรวจ`, nearest);
     };
     // bbl_clockless_multiplicity_v1: never select one of an unequal number
     // of same-day equal-amount occurrences merely because STM has no clock.
@@ -2534,6 +2578,8 @@ const Engine = (() => {
       // Evidence only. This does not reserve transactions or authorize closure
       // across separately committed runs. A database uniqueness gate is required.
       matchEvidence: matched.map((m) => ({
+        ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
+          ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
         company: m.b.company || m.b.subco || null,
         account: m.b.account,
         direction: m.b.direction,
@@ -2604,6 +2650,8 @@ const Engine = (() => {
 
     function mkException(type, s, b, dt) {
       const src = s || b;
+      const matchingCheck = ["missing_bo", "missing_stm", "duplicate", "cross_day", "time_diff"].includes(type)
+        ? catpayReviewCheck(s, b) : null;
       const sec = src.sec;
       const hour = Math.floor(sec / 3600);
       const severityBase = BASE_SEVERITY[type];
@@ -2636,12 +2684,14 @@ const Engine = (() => {
         shift: shiftOf(hour),
         employee: (b && b.username) || (s && s.username) || "ไม่ระบุ",
         customerDetails: {
+          ...(matchingCheck ? { matchingCheck } : {}),
           bo: b ? { user: b.memberCode || "", account: b.custAccount || "", name: b.custName || "", reference: b.ref || "", providerReference: sapanProviderId(b.note) || sapanProviderId(b.raw), origin: b.via || "", performedBy: b.performedBy || "", note: sapanProviderId(b.note) || sapanProviderId(b.raw) || b.note || "" } : null,
           stm: s ? { ...customerEvidence(s), sourceFileId: s.source_file_id || null, sourceRow: s.rowNo ?? null } : null,
         },
         assignee: "audit_som",
         track: null, // แอปจะเติมให้จากระบบต้นทางของบริษัท (XB = รายวัน, 123 = รายรอบ)
-        cause: causeOf(type),
+        cause: matchingCheck ? matchingCheck.message : causeOf(type),
+        ...(matchingCheck ? { detail: matchingCheck.message } : {}),
         ageHours,
         slaHours,
         overSla: ageHours > slaHours,
