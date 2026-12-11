@@ -34,9 +34,9 @@ for(const code of copies){
     assert.equal((await rec(parse({transactionId:ref}).records,[bo()])).matched,0,'Malformed or expression-like IDs cannot become valid BO IDs');
   }
   assert.equal(parse({transactionId:'="00012345"'},'D').records[0].transactionId,'="00012345"','Deposit reference policy is unchanged');
-  for(const patch of [{ref:'12345'},{ref:'OTHER'},{amount:900},{sec:43440},{account:'JINLIPAY',channel:'JINLIPAY'},{company:'MR9'}])assert.equal((await rec([row],[bo(patch)])).matched,0,'All three matching fields and scope are mandatory');
+  for(const patch of [{ref:'12345'},{ref:'OTHER'},{amount:900},{sec:row.sec+181},{account:'JINLIPAY',channel:'JINLIPAY'},{company:'MR9'}])assert.equal((await rec([row],[bo(patch)])).matched,0,'All three matching fields and scope are mandatory');
   assert.equal((await rec([row],[bo({sec:row.sec,minutePrecision:false})])).matched,1);
-  assert.equal((await rec([row],[bo({sec:row.sec+1,minutePrecision:false})])).matched,0,'Seconds remain significant when both sources have seconds');
+  assert.equal((await rec([row],[bo({sec:row.sec+1,minutePrecision:false})])).matched,1,'CATPAY uses configured withdrawal seconds');
   assert.equal((await rec([row],[bo(),bo({rowNo:2})])).matched,0,'Ambiguous BO is not forced');
   const twice=parse();twice.records.push({...twice.records[0],rowNo:3});assert.equal((await rec(twice.records,[bo()])).matched,0,'Physical repeats never consume the same BO twice');
   const dep=parse({},'D').records[0];assert.equal(dep.amount,321);assert.equal(dep.memberCode,'SYNTHETIC-USER');assert.equal(dep.timeColumn,'paymentTime');

@@ -41,13 +41,13 @@ for(const [provider,label,aliases] of [
  for(const co of ['MR9','UR9','AT4','UFABET7M'])assert.throws(()=>parse({},'D',co),/เฉพาะ 3XB/);
  assert.equal(parse({status:'pending'}).records.length,0);
  assert.equal((await reconcile([dep,wd],[bo(dep),bo(wd,{rowNo:2})])).matched,2);
- for(const [s,patch] of [[dep,{memberCode:'wrong-user'}],[wd,{ref:'wrong-code'}],[dep,{sec:dep.sec+60}],[wd,{sec:wd.sec+60}],[dep,{date:'2026-11-27'}],[wd,{amount:399}],[dep,{account:'AUTOPEER',channel:'AUTOPEER'}],[wd,{company:'UR9'}]]) {
+ for(const [s,patch] of [[dep,{memberCode:'wrong-user'}],[wd,{ref:'wrong-code'}],[dep,{sec:dep.sec+(provider==='CATPAY'?91:60)}],[wd,{sec:wd.sec+(provider==='CATPAY'?181:60)}],[dep,{date:'2026-11-27'}],[wd,{amount:399}],[dep,{account:'AUTOPEER',channel:'AUTOPEER'}],[wd,{company:'UR9'}]]) {
   const result=await reconcile([s],[bo(s,{...patch,note:'Sapan: '+s.providerRef})]);
   assert.equal(result.matched,0,provider+' forbids Sapan/amount-only bypass: '+JSON.stringify(patch));
  }
  const sameSecondBo=bo(dep,{sec:dep.sec,minutePrecision:false});
  assert.equal((await reconcile([dep],[sameSecondBo])).matched,1);
- assert.equal((await reconcile([dep],[{...sameSecondBo,sec:dep.sec+1}])).matched,0,'Preserve seconds when both sources supply seconds');
+ assert.equal((await reconcile([dep],[{...sameSecondBo,sec:dep.sec+1}])).matched,provider==='CATPAY'?1:0,'CATPAY uses its configured window; JINLIPAY keeps exact seconds');
  assert.equal((await reconcile([dep],[bo(dep),bo(dep,{rowNo:2})])).matched,0,'Ambiguous BO rows remain for review');
  const repeated=parse().records.concat(parse().records.map(r=>({...r,rowNo:3})));
  assert.equal((await reconcile(repeated,[bo(dep)])).matched,0,'Repeated physical rows cannot consume one BO row');
