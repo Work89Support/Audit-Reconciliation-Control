@@ -3,7 +3,7 @@ const api=require('../mc8-live-sheets.js');
 const schema=require('../mc8-sheet-schema.js');
 function row(company,account,label,direction,index){return {company,account,boAccountLabel:label,direction,key:index,isPair:true,kind:'matched',boAmount:index+1,pmAmount:index+1,boDate:'2026-10-09',pmDate:'2026-10-09',bo:{reference:`bo-${index}`},pm:{reference:`pm-${index}`}};}
 for(const company of api.COMPANIES){
-  for(const [account,label,split] of [['AUTOPEER','ATP PAYMENT 00000ATP',true],['5034633029','SCB ภานุพงษ์ 5034633029',['AT4','FR8','SK8'].includes(company)],['0812792075','TMN รุ่งฟ้า 0812792075',['AT4','FR8','SK8','UFABET7M'].includes(company)]]){
+  for(const [account,label,split] of [['AUTOPEER','ATP PAYMENT 00000ATP',true],['5034633029','SCB ภานุพงษ์ 5034633029',['3NF','AT4','FR8','SK8'].includes(company)],['0812792075','TMN รุ่งฟ้า 0812792075',['3NF','AT4','FR8','SK8','UFABET7M'].includes(company)]]){
     const rows=['deposit','withdraw'].map((d,i)=>row(company,account,label,d,i)),before=JSON.stringify(rows);
     const groups=api.accountReviewGroups(rows);
     assert.equal(groups.length,split?2:1,`${company} ${label}`);
@@ -22,7 +22,7 @@ for(const [company,account] of [['FR8','999999999999 : Manual'],['AT4','00000000
 }
 for(const company of api.COMPANIES){
   const rows=['deposit','withdraw'].map((d,i)=>row(company,'5034633029',`${d==='deposit'?'ฝาก':'ถอน'} SCB ภานุพงษ์ 5034633029`,d,i));
-  assert.equal(api.accountReviewGroups(rows).length,['AT4','FR8','SK8'].includes(company)?2:1,'bank identity combines directional BO aliases only where allowed');
+  assert.equal(api.accountReviewGroups(rows).length,['3NF','AT4','FR8','SK8'].includes(company)?2:1,'bank identity combines directional BO aliases only where allowed');
 }
 const directional=['deposit','withdraw'].map((d,i)=>row('UFABET7M','COREPAY','CP PAYMENT ถอน 0000000001',d,i));
 assert.equal(api.accountReviewGroups(directional).length,2,'source label must never override actual transaction direction');

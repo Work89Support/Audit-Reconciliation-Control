@@ -129,6 +129,13 @@ ROUTES.forEach((g) => g.items.forEach((it) => (ROUTE_MAP[it.id] = it)));
 /* โครงสร้างเครือบริษัทและกฎตรวจที่ Audit อนุมัติแล้ว
    แต่ละเครือใช้กฎของตัวเอง ห้ามยืมกฎข้ามเครือ */
 const AUDIT_COMPANY_GROUPS = Object.freeze([
+  {id:"AMB",name:"เครือ AMB",status:"active",companies:["3NF"],rules:[
+    "BO แยกไฟล์ฝากและถอน; STM ธนาคารและ PM แยกชีตตามทิศทาง",
+    "KBANK ฝาก: เวลา/วันที่มีผล เทียบ Slip Date + Amount; ถอน: เทียบ Date + Amount",
+    "AUTOPEER รับเฉพาะ SUCCESS: Username + Updated Date + Amount ฝาก / Base Amount ถอน เทียบ Username + Date + Amount ใน BO",
+    "THPAY/ASKMEPAY ฝากรับเฉพาะ SUCCESS: payer_username + update_date + amount เทียบ Username + Date + Amount",
+    "แปลงเวลาที่มีเขตเวลากำกับเป็นเวลาไทยเพียงครั้งเดียว; คู่กำกวมและข้อมูลไม่ครบคงไว้ตรวจ"
+  ]},
   {
     id: "XB",
     name: "เครือ XB",
@@ -1524,8 +1531,8 @@ const LIVE_STATUS = {
 };
 
 // ตารางคิวรุ่นเก่าเคยสร้างแถวรวมตามชื่อระบบ (PM / SYS123 / XXX)
-// แถวเหล่านั้นไม่ใช่บริษัทและต้องไม่ถูกนำไปปนกับสรุป 9 บริษัทจริง
-const LIVE_COMPANY_CODES = new Set(["3XB", "AT4", "FR8", "MC8", "MR9", "PS8", "SK8", "UR9", "UFABET7M"]);
+// แถวเหล่านั้นไม่ใช่บริษัทและต้องไม่ถูกนำไปปนกับสรุปบริษัทจริง
+const LIVE_COMPANY_CODES = new Set(["3NF", "3XB", "AT4", "FR8", "MC8", "MR9", "PS8", "SK8", "UR9", "UFABET7M"]);
 const normalizeLiveCompanyCode = (value) => {
   const code = String(value || "").trim().toUpperCase();
   if (code === "3X") return "3XB";
@@ -1534,6 +1541,7 @@ const normalizeLiveCompanyCode = (value) => {
 };
 const businessSystemOfCompany = (value) => {
   const company = normalizeLiveCompanyCode(value);
+  if (company === "3NF") return "AMB";
   if (["3XB", "MR9", "MC8", "UR9", "PS8"].includes(company)) return "XXX";
   if (["FR8", "AT4", "SK8"].includes(company)) return "123";
   if (company === "UFABET7M") return "7M";
@@ -1564,7 +1572,7 @@ const CHECKLIST_STATUS = {
 const checklistMark = (ok, value, optional = false) =>
   `<span class="check-mark ${ok ? "ok" : optional ? "optional" : "missing"}"><b>${ok ? "✓" : optional ? "–" : "!"}</b>${h(value)}</span>`;
 
-const expectedBoCount = (row) => Number(row?.expected_bo_count || (["AT4", "FR8", "SK8"].includes(normalizeLiveCompanyCode(row?.company)) ? 2 : 1));
+const expectedBoCount = (row) => Number(row?.expected_bo_count || (["3NF", "AT4", "FR8", "SK8"].includes(normalizeLiveCompanyCode(row?.company)) ? 2 : 1));
 const registeredStmCount = (row) => Number(row?.registered_stm_accounts || 0);
 const registeredPmCount = (row) => Number(row?.registered_pm_files || 0);
 
@@ -2252,7 +2260,7 @@ ${manualFollowups.map(q=>`<article class="manual-followup-item"><div><strong>${h
     </section>
 
     <section class="panel daily-checklist-panel">
-<div class="panel-heading"><div><p class="eyebrow">Checklist รายบริษัท</p><h2>วันที่ ${h(checklistDate)} · ครบทั้ง 9 บริษัท</h2><small class="head-sub">ระบบอ่าน BO ก่อนเพื่อรู้บัญชี/Provider ที่ใช้จริง แล้วจึงตรวจ STM/PM ที่ต้องส่ง · คอลัมน์เอกสารและการอ่านไฟล์เป็นรอบอัตโนมัติ · ผลหลักและผลรันมือแสดงแยกในคอลัมน์สถานะ</small></div><span class="health ${checklist.some((row) => !row.primaryResult && !["completed", "scheduled", "receiving"].includes(row.checklist_status)) ? "attention" : "ok"}">${num(checklist.filter((row) => row.primaryResult || row.checklist_status === "completed").length)}/${num(checklist.length || 9)} บริษัทที่ระบบประมวลผลเสร็จ</span></div>
+<div class="panel-heading"><div><p class="eyebrow">Checklist รายบริษัท</p><h2>วันที่ ${h(checklistDate)} · ครบทั้ง ${num(checklist.length || LIVE_COMPANY_CODES.size)} บริษัท</h2><small class="head-sub">ระบบอ่าน BO ก่อนเพื่อรู้บัญชี/Provider ที่ใช้จริง แล้วจึงตรวจ STM/PM ที่ต้องส่ง · คอลัมน์เอกสารและการอ่านไฟล์เป็นรอบอัตโนมัติ · ผลหลักและผลรันมือแสดงแยกในคอลัมน์สถานะ</small></div><span class="health ${checklist.some((row) => !row.primaryResult && !["completed", "scheduled", "receiving"].includes(row.checklist_status)) ? "attention" : "ok"}">${num(checklist.filter((row) => row.primaryResult || row.checklist_status === "completed").length)}/${num(checklist.length || LIVE_COMPANY_CODES.size)} บริษัทที่ระบบประมวลผลเสร็จ</span></div>
       <div class="table-wrap"><table class="checklist-table"><thead><tr><th>บริษัท / ระบบ</th><th>เมล / ไฟล์</th><th>STM ตาม BO</th><th>BO ที่รับ / ต้องมี</th><th>PM ตาม BO</th><th>บัญชี/Provider ที่ BO ระบุ</th><th>อ่านไฟล์</th><th>กระทบยอด / เคส</th><th>สถานะ</th></tr></thead><tbody>
         ${checklist.map((row) => {
           const resultStatus=dailyResultStatus(row);
@@ -2290,7 +2298,7 @@ return `<tr class="checklist-row" data-check-date="${h(row.business_date)}" data
 
     <section class="grid-2 live-main-grid company-rule-layout">
       <div class="panel company-group-panel">
-        <div class="panel-heading"><div><p class="eyebrow">บริษัทและระบบ</p><h2>3 เครือบริษัท · แยกบริษัทย่อย</h2><small class="head-sub">กดชื่อบริษัทเพื่อเปิดสรุปรายวันของบริษัทนั้น</small></div><span class="health ${needsReview + waiting ? "attention" : "ok"}">${num(AUDIT_COMPANY_GROUPS.length)} เครือ</span></div>
+        <div class="panel-heading"><div><p class="eyebrow">บริษัทและระบบ</p><h2>${num(AUDIT_COMPANY_GROUPS.length)} เครือบริษัท · แยกบริษัทย่อย</h2><small class="head-sub">กดชื่อบริษัทเพื่อเปิดสรุปรายวันของบริษัทนั้น</small></div><span class="health ${needsReview + waiting ? "attention" : "ok"}">${num(AUDIT_COMPANY_GROUPS.length)} เครือ</span></div>
         <div class="company-group-grid">
           ${AUDIT_COMPANY_GROUPS.map((group) => {
             const members = group.companies.map((code) => ({ code, data: companyByCode.get(code) }));
@@ -3690,7 +3698,7 @@ VIEWS.exceptions = (root) => {
   if (state.filters.company === "ALL" || !canAccessCompany(state.filters.company)) {
     reviewQueueIds = [];
     const companies = companyMaster();
-    root.innerHTML = `<section class="panel"><div class="panel-heading"><div><p class="eyebrow">ขอบเขตการตรวจ</p><h2>3 เครือบริษัท · เลือกบริษัทย่อย</h2><p>เปิดงานทีละบริษัท → เลือกชีทฝากหรือถอน → ตรวจ BO เทียบ STM / PM</p></div><span class="health ok">${num(AUDIT_COMPANY_GROUPS.length)} เครือ</span></div><div class="review-company-groups">${reviewCompanyGroupsMarkup(companies) || "ยังไม่มีบริษัทที่คุณมีสิทธิ์ตรวจ"}</div></section>`;
+    root.innerHTML = `<section class="panel"><div class="panel-heading"><div><p class="eyebrow">ขอบเขตการตรวจ</p><h2>${num(AUDIT_COMPANY_GROUPS.length)} เครือบริษัท · เลือกบริษัทย่อย</h2><p>เปิดงานทีละบริษัท → เลือกชีทฝากหรือถอน → ตรวจ BO เทียบ STM / PM</p></div><span class="health ok">${num(AUDIT_COMPANY_GROUPS.length)} เครือ</span></div><div class="review-company-groups">${reviewCompanyGroupsMarkup(companies) || "ยังไม่มีบริษัทที่คุณมีสิทธิ์ตรวจ"}</div></section>`;
     root.querySelectorAll('[data-review-company]').forEach((button) => button.addEventListener('click', () => {
       if (!canAccessCompany(button.dataset.reviewCompany)) return;
       state.filters.company = button.dataset.reviewCompany;

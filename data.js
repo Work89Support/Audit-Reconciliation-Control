@@ -27,6 +27,7 @@ const DB = (() => {
      ตั้งค่าได้เองในหน้า "งานชี้แจง" ไม่ต้องแก้โค้ดเวลาเพิ่มบริษัทใหม่ */
   /* มิติบริษัท = บริษัทย่อย (subco) ตามทะเบียนบัญชีจริง */
   const companies = [
+    { code: "3NF", name: "3NF", type: "main", system: "AMB" },
     { code: "3XB", name: "3XB", type: "main", system: null },
     { code: "FR8", name: "FR8", type: "main", system: null },
     { code: "AT4", name: "AT4", type: "main", system: null },

@@ -958,7 +958,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     const raw=await rpc('get_my_access'),access=Array.isArray(raw)?raw[0]:raw;
     if(!access?.active||!['lead','monitor','audit_assistant','shift_lead','exec','admin'].includes(access.role))throw Error('ไม่มีสิทธิ์อ่านทะเบียนพักตรวจ');
     if(!Array.isArray(access.companies))throw Error('ยังอ่านสิทธิ์บริษัทไม่ครบ');
-    const all=['3XB','AT4','FR8','MC8','MR9','PS8','SK8','UFABET7M','UR9'];
+    const all=['3NF','3XB','AT4','FR8','MC8','MR9','PS8','SK8','UFABET7M','UR9'];
     const allowed=access.companies.map(c=>String(c).toUpperCase());
     return all.filter(c=>access.role==='admin'||allowed.includes('*')||allowed.includes(c));
   }

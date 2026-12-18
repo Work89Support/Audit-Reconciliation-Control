@@ -7,8 +7,8 @@ import {claimBody,failureWorkflow} from './patch-worker-failure-recovery.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (name) => readFile(path.join(root, name), "utf8");
-const WORKER_VERSION = "1.9.101-tmn-absolute-owner";
-const PARSER_VERSION = "1.9.101-tmn-absolute-owner";
+const WORKER_VERSION = "1.9.112-3nf-amb";
+const PARSER_VERSION = "1.9.112-3nf-amb";
 const [formats, rules, registry, engine, pdfOriginal, tmnVisualReview, reviewedPdfRecovery] = await Promise.all([
   read("formats.js"),
   read("rules.js"),
@@ -279,6 +279,8 @@ const parserVersionErrors=files.filter(f=>f.parser_version!=='${PARSER_VERSION}'
 const qualityErrors=files.filter(f=>f.parse_error).map(f=>({id:f.file.id,file_name:f.file.file_name,parse_error:f.parse_error,row_count:f.row_count||0})).concat(parserVersionErrors);
 const parseResults=files.map(f=>({id:f.file.id,file_name:f.file.file_name,parsed:!f.parse_error&&f.parser_version==='${PARSER_VERSION}',row_count:f.row_count||0,attempted_row_count:f.attempted_row_count||0,candidate_row_count:f.candidate_row_count||0,ocr_input_count:f.ocr_input_count||0,ocr_page_count:f.ocr_page_count||0,ocr_errors:f.ocr_errors||0,parse_error:f.parse_error||null,parser_version:f.parser_version||null,dropped:f.dropped||{}}));
 if(qualityErrors.length) return [{json:{job,result:null,exceptions:[],files:parseResults,quality_errors:qualityErrors},pairedItem:{item:0}}];
+const ambMissingBo=Formats.ambMissingBoDirections(files,job);
+if(ambMissingBo.length)return [{json:{job,result:null,exceptions:[],files:parseResults,quality_errors:[{parse_error:'3NF ต้องมี BO แยกฝาก-ถอนครบตามขอบเขต: ขาด '+ambMissingBo.join(', ')}]},pairedItem:{item:0}}];
 const stm=[],bo=[];
 const stampSource=(row,f)=>({...row,source_file:f.file.file_name,source_file_id:f.file.id,source_checksum:f.file.checksum||null,source_created_at:f.file.created_at||''});
 for(const f of files){
@@ -287,6 +289,8 @@ for(const f of files){
   if(f.format&&f.format.source==='bo') bo.push(...records);
   else stm.push(...records);
 }
+const resolvedAmbBo=Formats.resolveAmbAccounts(stm,bo);
+bo.length=0;bo.push(...resolvedAmbBo);
 // เมลอาจแนบไฟล์ STM/PM ชุดเดิมซ้ำต่างเวลา หรือส่งเนื้อหาเดียวกันมาโดยเปลี่ยนชื่อ
 // Provider ผิด (เช่น AZPAY ถูกตั้งชื่อเป็น MYPAY). ถ้าชุดธุรกรรมทั้งไฟล์ตรงกัน
 // ทุก tuple ให้เก็บเพียงฉบับแรก ไม่หักรายการจริงที่บังเอิญยอด/เวลาเท่ากันบางแถว.
@@ -355,7 +359,7 @@ const biz=Rules.run(parsed,${settings});
 const boFirstCoverage=(()=>{
   const clean=v=>String(v||'').trim().toUpperCase();
   const companyOf=r=>{const raw=clean(r&&(r.subco||r.company));if(raw==='3X')return'3XB';if(raw==='7M')return'UFABET7M';return raw||'ไม่ระบุบริษัท'};
-  const systemOf=c=>['3XB','MR9','MC8','UR9','PS8'].includes(c)?'XXX':['FR8','AT4','SK8'].includes(c)?'123':c==='UFABET7M'?'7M':'ไม่ระบุระบบ';
+  const systemOf=c=>c==='3NF'?'AMB':['3XB','MR9','MC8','UR9','PS8'].includes(c)?'XXX':['FR8','AT4','SK8'].includes(c)?'123':c==='UFABET7M'?'7M':'ไม่ระบุระบบ';
   const dir=r=>r&&r.direction==='withdraw'?'withdraw':r&&r.direction==='deposit'?'deposit':'unknown';
   const ident=r=>{const raw=r&&(r.channel||r.account||r.bank)||'';const pm=Formats.canonicalPm?Formats.canonicalPm(raw):'';if(pm||(r&&r.isPmChannel))return{kind:'PM',id:pm||clean(raw),label:pm||clean(raw)};const account=String(r&&r.account||'').replace(/\\D/g,'');const bank=clean(r&&(r.bank||r.channel));return{kind:'STM',id:account||bank,label:[bank,account?'••'+account.slice(-4):''].filter(Boolean).join(' ')}};
   const collect=records=>{const map=new Map();for(const r of records||[]){const x=ident(r);if(!x.id||x.id==='UNKNOWN')continue;const company=companyOf(r),system=systemOf(company),d=dir(r),key=system+'|'+company+'|'+x.kind+'|'+x.id+'|'+d,item=map.get(key)||{key,system,company,kind:x.kind,identity:x.id,label:x.label,direction:d,rows:0,amount:0,source_files:[],source_labels:[]};item.rows++;item.amount=Math.round((item.amount+Number(r.amount||0))*100)/100;const sourceFile=String(r.source_file||r.fileName||'').trim();if(sourceFile&&!item.source_files.includes(sourceFile))item.source_files.push(sourceFile);const sourceLabel=String(r.boIdentityRaw||'').trim();if(sourceLabel&&!item.source_labels.includes(sourceLabel))item.source_labels.push(sourceLabel);map.set(key,item)}return[...map.values()].sort((a,b)=>a.key.localeCompare(b.key))};

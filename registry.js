@@ -1450,6 +1450,8 @@ const Registry = (() => {
 }
 ];
 
+  // AMB provider aliases contain no bank/customer data.
+  for (const provider of ['AUTOPEER','ASKMEPAY']) ACCOUNTS.push({subco:'3NF',provider,bank:'',account:'',name:provider,type:'ถอน-ฝาก',channel:provider,source:'pm',file:provider,note:'AMB'});
   const TITLE_RE = /^(คุณ|นางสาว|นาง|นาย|น\.ส\.|น\.ส|ที่)/;
   // สองบัญชีใหม่นี้เปิดเฉพาะ 3XB ตามกฎฝาก/ถอนที่ผู้ใช้ยืนยัน
   for (const [provider, label] of [['CATPAY','3xbet_catpay(catpay)(P2P)'],['JINLIPAY','พร้อมเพย์-JLP(jinlipay)(P2P)']]) {
@@ -1465,7 +1467,7 @@ const Registry = (() => {
     for (const direction of ['ถอน','ฝาก']) ACCOUNTS.push({subco,provider:'ANT',bank:'',account:'',accountRaw:'',name:'',type:'PM',channel:'ANT',source:'pm',file:`${subco} ANT ${direction} ว/ด/ป.xlsx`,note:'ANT-AU (anypay) · เครือ XB'});
   }
   const BANK_KW = { scb:"SCB", kb:"KBANK", kbank:"KBANK", ktb:"KTB", bbl:"BBL", gsb:"GSB", tmn:"TMN", bay:"BAY", lbk:"LBK", krungsri:"BAY", ttb:"TTB", uob:"UOB" };
-  const PM_KW = { catpay:"CATPAY", jinlipay:"JINLIPAY", jlp:"JINLIPAY", atp:"AUTOPEER", autopeer:"AUTOPEER", az:"AZPAY", azpay:"AZPAY",
+  const PM_KW = { thpay:"ASKMEPAY", askmepay:"ASKMEPAY", catpay:"CATPAY", jinlipay:"JINLIPAY", jlp:"JINLIPAY", atp:"AUTOPEER", autopeer:"AUTOPEER", az:"AZPAY", azpay:"AZPAY",
                   cby:"CYBERPLUS", cyber:"CYBERPLUS", cyberplus:"CYBERPLUS", cynerplus:"CYBERPLUS", "12pay":"12PAY", "123pay":"12PAY", mypay:"MYPAY",
                   localpay:"LOCALPAY", locelpay:"LOCALPAY", qpay:"QPAY", celox:"CELOX", clx:"CELOX", monopay:"MONOPAY", mnp:"MONOPAY" };
 
@@ -1507,6 +1509,9 @@ const Registry = (() => {
   function matchFile(fileName){
     const { bank, pm, raw } = detectFromName(fileName);
     const direction = dirOf(fileName);
+    // Read a new AMB account from its PDF, never from another company's holder.
+    if(bank && /(?:^|[_\s-])3NF(?=[_\s.-]|$)/i.test(String(fileName)))
+      return {match:{subco:'3NF',bank,account:'',source:'bank'},direction,score:2};
     if (pm){
       // ไฟล์ PM: ผู้ให้บริการ + บริษัทย่อยในชื่อไฟล์ (ยุบ ถอน/ฝาก เป็นบัญชีเดียว)
       const fileToks = tokens(fileName);
