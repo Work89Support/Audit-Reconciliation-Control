@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import {patchAmbWorkflow} from '../scripts/patch-3nf-amb.mjs';
 const settings={toleranceDeposit:90,toleranceWithdraw:180,exactUniqueTolerance:600,rules:{crossDay:true}};
 const paths=['n8n/audit-headless-worker.json','n8n/audit-round-worker.json','n8n/audit-account-recheck.json'];
+for(const path of [process.env.AMB_LIVE_AUTO,process.env.AMB_LIVE_MANUAL])if(path)paths.push(path);
 const copies=[null];
 for(const path of paths){
  const wf=JSON.parse(fs.readFileSync(path));assert.deepEqual(patchAmbWorkflow(wf),wf);
