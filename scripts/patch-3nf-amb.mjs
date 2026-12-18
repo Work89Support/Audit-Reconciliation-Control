@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 const root=new URL('../',import.meta.url);
 const source=name=>fs.readFileSync(new URL(name,root),'utf8');
 const between=(text,start,end)=>{const a=text.indexOf(start),b=text.indexOf(end,a);assert(a>=0&&b>a,'AMB source boundary changed');return text.slice(a,b);};
@@ -38,8 +39,8 @@ export function patchAmbRuntime(code){
   const ambBlock=between(engine,ambStart,identity);
   if(code.includes(ambStart)){
     const existing=between(code,ambStart,identity);
-    const previous=ambBlock.replace('const limit=s.isPmChannel?10800:Number(', 'const limit=Number(');
-    assert(existing===ambBlock || existing===previous,'AMB matching policy drifted');
+    const known=new Set(['e6c940923eef6812607867634919ceb92aa2329f16a9b66b2db8e80fca0d9ef6','edf043a529da881ea8b70ded33ca32f284afc20ca345f645046409d5d82b5e3f']);
+    assert(existing===ambBlock || known.has(createHash('sha256').update(existing).digest('hex')),'AMB matching policy drifted');
     code=code.replace(existing,ambBlock);
   }else code=install(code,identity,ambBlock+identity);
   code=install(code,identity,identity+'\n      if (isAmb(s) || isAmb(b)) return false;');
@@ -54,6 +55,8 @@ export function patchAmbRuntime(code){
   const ambEvidence=between(engine,'        ...(m.ambMatch ? {ambMatched:true,ambPolicy:', '        company: m.b.company');
   const oldEvidence="        ...(m.ambMatch ? {ambMatched:true,ambPolicy:'3nf-amb-v1'} : {}),\n";
   if(code.includes(oldEvidence))code=code.replace(oldEvidence,ambEvidence);
+  const v2Evidence="        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':'3nf-amb-v1',\n          ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit)} : {}),\n";
+  if(code.includes(v2Evidence))code=code.replace(v2Evidence,ambEvidence);
   code=install(code,evidence,evidence+'\n'+ambEvidence.trimEnd());
   const exception='    function mkException(type, s, b, dt) {';
   code=install(code,exception,between(engine,'    function ambPmReviewCheck(s,b){',exception)+exception);
