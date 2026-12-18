@@ -34,7 +34,14 @@ export function patchAmbRuntime(code){
   const reconcile='  async function reconcile(stmRecords, boRecords, settings, masterAccounts, onProgress) {';
   code=install(code,reconcile,reconcile+'\n'+engine.split(reconcile+'\n')[1].split('\n')[0]);
   const identity='    const identityCandidate = (s, b) => {';
-  code=install(code,identity,between(engine,'    // AMB has its own two/three-point policy.',identity)+identity);
+  const ambStart='    // AMB has its own two/three-point policy.';
+  const ambBlock=between(engine,ambStart,identity);
+  if(code.includes(ambStart)){
+    const existing=between(code,ambStart,identity);
+    const previous=ambBlock.replace('const limit=s.isPmChannel?10800:Number(', 'const limit=Number(');
+    assert(existing===ambBlock || existing===previous,'AMB matching policy drifted');
+    code=code.replace(existing,ambBlock);
+  }else code=install(code,identity,ambBlock+identity);
   code=install(code,identity,identity+'\n      if (isAmb(s) || isAmb(b)) return false;');
   const dir='    const dirOK = (s, b) => {';
   code=install(code,dir,dir+'\n      if (isAmb(s) || isAmb(b)) return false;');
@@ -44,7 +51,13 @@ export function patchAmbRuntime(code){
   const truth='      const truth = masterBank.get(m.s.account);';
   code=install(code,truth,'      if (m.ambMatch) return; // AMB uses the requested two/three fields only.\n'+truth);
   const evidence='          ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),';
-  code=install(code,evidence,evidence+'\n        ...(m.ambMatch ? {ambMatched:true,ambPolicy:\'3nf-amb-v1\'} : {}),');
+  const ambEvidence=between(engine,'        ...(m.ambMatch ? {ambMatched:true,ambPolicy:', '        company: m.b.company');
+  const oldEvidence="        ...(m.ambMatch ? {ambMatched:true,ambPolicy:'3nf-amb-v1'} : {}),\n";
+  if(code.includes(oldEvidence))code=code.replace(oldEvidence,ambEvidence);
+  code=install(code,evidence,evidence+'\n'+ambEvidence.trimEnd());
+  const exception='    function mkException(type, s, b, dt) {';
+  code=install(code,exception,between(engine,'    function ambPmReviewCheck(s,b){',exception)+exception);
+  code=install(code,'? catpayReviewCheck(s, b) : null;','? ambPmReviewCheck(s,b) || catpayReviewCheck(s, b) : null;');
   code=install(code,'bo: { account: m.b.custAccount','bo: { ...(auditCompanyOf(m.b)===\'3NF\'?{bank:m.b.boIdentityRaw||m.b.bank||\'\'}:{}), account: m.b.custAccount');
   code=install(code,'bo: b ? { user: b.memberCode','bo: b ? { ...(auditCompanyOf(b)===\'3NF\'?{bank:b.boIdentityRaw||b.bank||\'\'}:{}), user: b.memberCode');
   const version=source('scripts/build-n8n-worker.mjs').match(/const WORKER_VERSION = "([^"]+)"/)[1];

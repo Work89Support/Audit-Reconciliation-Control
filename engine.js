@@ -1825,7 +1825,7 @@ const Engine = (() => {
       if (s.isPmChannel && (!['AUTOPEER','ASKMEPAY'].includes(s.account)
         || !String(s.memberCode || '').trim() || s.memberCode !== b.memberCode)) return false;
       if (!s.isPmChannel && (s.bank !== 'KBANK' || b.bank !== 'KBANK' || !/^\d{6,20}$/.test(s.account))) return false;
-      const limit=Number(s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit);
+      const limit=s.isPmChannel?10800:Number(s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit);
       return Number.isFinite(limit) && limit>=0 && timeDistance(s,b)<=limit;
     };
     const ambMatched=new Set();
@@ -2614,7 +2614,8 @@ const Engine = (() => {
       matchEvidence: matched.map((m) => ({
         ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
           ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
-        ...(m.ambMatch ? {ambMatched:true,ambPolicy:'3nf-amb-v1'} : {}),
+        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':'3nf-amb-v1',
+          ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit)} : {}),
         company: m.b.company || m.b.subco || null,
         account: m.b.account,
         direction: m.b.direction,
@@ -2683,10 +2684,31 @@ const Engine = (() => {
         .sort((a, b) => b.count - a.count);
     }
 
+    function ambPmReviewCheck(s,b){
+      const src=s||b;
+      if(!isAmb(src)||!src.isPmChannel||!['AUTOPEER','ASKMEPAY'].includes(src.account))return null;
+      const toleranceSec=10800,identityField=src.account==='ASKMEPAY'?'payer_username / Username':'Username';
+      const result=(code,message,differenceSec=null)=>({policy:'3nf-amb-pm-3h-v2',code,toleranceSec,differenceSec,
+        message:`3NF PM ${src.account}: ${message}`});
+      const peers=(s?boRecords:stmRecords).filter(r=>isAmb(r)&&r.isPmChannel&&r.account===src.account&&r.direction===src.direction);
+      if(!String(src.memberCode||'').trim())return result('identity_missing',`ไม่มี ${identityField} สำหรับตรวจคู่`);
+      const identified=peers.filter(r=>r.memberCode===src.memberCode);
+      if(!identified.length)return result('identity_not_found',`ยังไม่พบยูสตรงกันในฝั่ง ${s?'BO':'PM'}`);
+      const dated=identified.filter(r=>r.date===src.date);
+      if(!dated.length)return result('date_mismatch','พบยูสตรงกัน แต่วันที่ไม่ตรง');
+      const amounts=dated.filter(r=>r.amount===src.amount);
+      if(!amounts.length)return result('amount_mismatch','พบยูสตรงกัน แต่ยอดไม่ตรง');
+      const timed=amounts.filter(r=>!src.noTime&&!r.noTime&&Number.isFinite(src.sec)&&Number.isFinite(r.sec)
+        &&src.sec>=0&&src.sec<86400&&r.sec>=0&&r.sec<86400);
+      if(!timed.length)return result('time_missing','เวลาไม่ครบสองฝั่ง ยังตรวจกรอบ 3 ชั่วโมงไม่ได้');
+      const differenceSec=Math.min(...timed.map(r=>timeDistance(src,r)));
+      if(differenceSec>toleranceSec)return result('time_window_exceeded',`ยูสและยอดตรง แต่เวลาต่าง ${differenceSec} วินาที เกินกรอบ 3 ชั่วโมง (10800 วินาที)`,differenceSec);
+      return result('ambiguous_or_reserved','ยูสและยอดตรงในกรอบ 3 ชั่วโมง (10800 วินาที) แต่ยังยืนยันคู่ใกล้สุดแบบ 1:1 ไม่ได้ คงไว้ตรวจคู่ซ้ำ/กำกวม',differenceSec);
+    }
     function mkException(type, s, b, dt) {
       const src = s || b;
       const matchingCheck = ["missing_bo", "missing_stm", "duplicate", "cross_day", "time_diff"].includes(type)
-        ? catpayReviewCheck(s, b) : null;
+        ? ambPmReviewCheck(s,b) || catpayReviewCheck(s, b) : null;
       const sec = src.sec;
       const hour = Math.floor(sec / 3600);
       const severityBase = BASE_SEVERITY[type];

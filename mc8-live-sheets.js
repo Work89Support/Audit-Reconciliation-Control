@@ -970,6 +970,12 @@
     const amount=row.pmSource?.amountColumn||(ant?'รอยืนยันช่องยอด ANT':row.direction==='deposit'?'realAmount':row.company==='3XB'&&/CATPAY/i.test(row.account)?'transferredAmount':/^(AT|M)$/.test(providerOf(row.account))?'transferredAmount':'amount');
     return {time,amount};
   }
+  function ambCaseExplanation(item){
+    if(String(item?.company||'').toUpperCase()!=='3NF'||!/(?:AUTOPEER|ASKMEPAY|THPAY)/i.test(String(item?.account||'')))return '';
+    const check=(item.customerDetails||item.customer_details)?.matchingCheck;
+    if(check?.policy==='3nf-amb-pm-3h-v2'&&check.message)return check.message;
+    return 'ผลตรวจเดิมของ 3NF PM: ตรวจยูส ยอด เวลา และคู่กำกวมตามรอบที่บันทึกไว้ ยังไม่ได้รันประเมินใหม่ด้วยกรอบ 3 ชั่วโมง';
+  }
   function catpayCaseExplanation(item){
     if(String(item?.company||'').toUpperCase()!=='3XB'||!/CATPAY/i.test(String(item?.account||'')))return '';
     const check=(item.customerDetails||item.customer_details)?.matchingCheck;
@@ -985,7 +991,7 @@
     if(row.company==='3NF'){
       const source=sourceColumns(row),pm=providerOfRow(row)!=='OTHER';
       const fields=pm?`${/ASKMEPAY/.test(row.account)?'payer_username':'Username'} + ${source.amount} + ${source.time}`:`เวลา/วันที่มีผล ↔ ${row.direction==='deposit'?'Slip Date':'Date'} + Amount`;
-      return `AMB: ${fields} · ${row.isPair?'คู่เดียวตามกฎ':'ยังไม่พบคู่ครบตามกฎ ต้องตรวจหลักฐาน/เวลา/คู่ซ้ำ'}`;
+      return `AMB: ${fields} · ${row.isPair?'คู่เดียวตามกฎ':ambCaseExplanation(row.case)||'ยังไม่พบคู่ครบตามกฎ ต้องตรวจหลักฐาน/เวลา/คู่ซ้ำ'}`;
     }
     const catpay=row.company==='3XB'&&/CATPAY/i.test(row.account||'');
     if(catpay&&row.isPair&&Number.isFinite(row.catpayTimeToleranceSec)){
@@ -1461,6 +1467,6 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
     };
     load();
   }
-  root.MC8LiveSheets={mount,catpayCaseExplanation,resultComplete,bayStatementDisplayRecords,hydrateBoOperators,hydrateBayStatementDisplay,bayStatementDisplay,informationSheets,rowsOf,accountReviewGroups,holdForAccount,filter,filterAndSortEntries,columnMatch,providerOf,sheetOf,summarize,summaries,auditStatus,canOpenRealCase,buildAuditExportSheets,tableView,providerHeader,providerFooter,pmAmountHeader,COMPANIES,SHEETS,ALL_HEADERS,STATEMENT_HEADERS};
+  root.MC8LiveSheets={mount,ambCaseExplanation,catpayCaseExplanation,resultComplete,bayStatementDisplayRecords,hydrateBoOperators,hydrateBayStatementDisplay,bayStatementDisplay,informationSheets,rowsOf,accountReviewGroups,holdForAccount,filter,filterAndSortEntries,columnMatch,providerOf,sheetOf,summarize,summaries,auditStatus,canOpenRealCase,buildAuditExportSheets,tableView,providerHeader,providerFooter,pmAmountHeader,COMPANIES,SHEETS,ALL_HEADERS,STATEMENT_HEADERS};
   if(typeof module!=='undefined')module.exports=root.MC8LiveSheets;
 })(typeof window==='undefined'?globalThis:window);
