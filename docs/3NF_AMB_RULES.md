@@ -1,0 +1,48 @@
+# 3NF / AMB
+
+Approved rules, 18 December 2026. These apply only to 3NF; existing company
+policies, stored runs, accepted results, closed cases and permissions are retained.
+
+| Source | Direction | Identity | Amount | Statement time | BO time |
+| --- | --- | --- | --- | --- | --- |
+| KBANK | Deposit | Company and unique company bank account | Bank amount / BO Amount | Effective date/time | Slip Date |
+| KBANK | Withdrawal | Company and unique company bank account | Bank amount / BO Amount | Effective date/time | Date |
+| AUTOPEER | Deposit | Username / BO Username | Amount / BO Amount | Updated Date | Date |
+| AUTOPEER | Withdrawal | Username / BO Username | Base Amount / BO Amount | Updated Date | Date |
+| THPAY / ASKMEPAY | Deposit | payer_username / BO Username | amount / BO Amount | update_date | Date |
+
+- PM accepts only SUCCESS. PARTIAL, SUCCESSED, PENDING, CANCEL and TIMEOUT do
+  not enter reconciliation. Unsupported providers/directions fail closed.
+- Deposit window: 90 seconds. Withdrawal window: 180 seconds. Use actual elapsed
+  seconds and reciprocal unique nearest candidates; ties stay under review.
+- Convert timestamps carrying an explicit zone to Bangkok once. Bank wall-clock
+  timestamps remain unchanged. Retain original cells in evidence.
+- Restore one lost leading zero on nine-digit numeric phone member IDs only.
+- BO is split into D and W files. Full runs require both files, including an
+  explicitly empty export where no transactions occurred. A scoped manual run
+  requires the file for its direction.
+- `( 1 ) KPLUS_ADB` is the KBANK withdrawal label in the supplied example.
+  Resolve a bank label only when the same company's STM identifies one account.
+  Never borrow an account from another company with a similar holder name.
+- THPAY and `( 0 ) ASKMEPAY` share ASKMEPAY identity. Preserve original BO labels.
+- BONUS/CASHBACK/ADDCREDIT/AFF/CANCEL rows remain supporting evidence; they do not
+  become cash transactions or cases. Unknown financial BO accounts remain visible
+  waiting for their own statements.
+- Web and Excel split bank deposit/withdrawal groups and retain every source row.
+- The checklist starts with business date 2026-12-17 for 3NF only; earlier
+  company history and missing-file checklists stay unchanged.
+
+## Release
+
+1. Run `npm test`, `npm run test:paused-result` and PDF parity checks.
+2. Export the verified production auto and manual workers privately. Apply
+   `scripts/patch-3nf-amb.mjs` to those exports; compare the graph, credentials and
+   settings with the originals. Publish only the tested code changes.
+3. Apply `supabase/20261218_3nf_amb_onboarding.sql`. It registers company/file
+   metadata and relinks existing 3NF receipts without copying files, rewriting
+   historical outcomes, granting user access or touching closed cases.
+4. Verify company/rules, original mail/file IDs, parser receipts and run evidence.
+   A local matching preview is not a stored production result or primary acceptance.
+
+Customer workbooks, statements, actual transaction data, private workflow exports
+and credentials must remain outside the repository.

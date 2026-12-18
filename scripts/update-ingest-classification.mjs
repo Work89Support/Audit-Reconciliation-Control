@@ -44,12 +44,12 @@ function kindOf(name, subject) {
   if (/ฝากมือ.*โบนัส/.test(n)) return 'manual_bonus';
   if (/ขอถอนค่าคอม/.test(n)) return 'comm_req';
   if (/ถอนเครดิต/.test(n)) return 'credit_out';
-  if (/\.(xlsx|xlsm?|csv)$/i.test(n) && (/รายงาน\s*PM/i.test(s) || /AUTOPEER|CYBER|AZPAY|MYPAY|12PAY|CPXM|COREPAY|CPPAY|CELOX|MONOPAY|CATPAY|JINLIPAY|(?:^|[^a-z0-9])JLP(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])MNP(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])CP2(?:[^a-z0-9]|$)/i.test(n))) return 'pm_statement';
+  if (/\.(xlsx|xlsm?|csv)$/i.test(n) && (/รายงาน\s*PM/i.test(s) || /THPAY|ASKMEPAY|AUTOPEER|CYBER|AZPAY|MYPAY|12PAY|CPXM|COREPAY|CPPAY|CELOX|MONOPAY|CATPAY|JINLIPAY|(?:^|[^a-z0-9])JLP(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])MNP(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])CP2(?:[^a-z0-9]|$)/i.test(n))) return 'pm_statement';
   return 'unknown';
 }
 function companyOf(name, current) {
   const n = String(name || '');
-  const rules = [['3XB', /(^|[^A-Z0-9])3X(BET|B)?([^A-Z0-9]|$)/i], ['AT4', /(^|[^A-Z0-9])AT4([^A-Z0-9]|$)/i], ['FR8', /(^|[^A-Z0-9])FR8([^A-Z0-9]|$)/i], ['SK8', /(^|[^A-Z0-9])SK8?([^A-Z0-9]|$)/i], ['MR9', /(^|[^A-Z0-9])MR9?([^A-Z0-9]|$)/i], ['MC8', /(^|[^A-Z0-9])MC8?([^A-Z0-9]|$)/i], ['UR9', /(^|[^A-Z0-9])UR9([^A-Z0-9]|$)/i], ['PS8', /(^|[^A-Z0-9])PS8([^A-Z0-9]|$)/i], ['UFABET7M', /UFABET7M|(^|[^A-Z0-9])(?:UFA)?7M([^A-Z0-9]|$)/i]];
+  const rules = [['3NF', /(^|[^A-Z0-9])3NF([^A-Z0-9]|$)/i], ['3XB', /(^|[^A-Z0-9])3X(BET|B)?([^A-Z0-9]|$)/i], ['AT4', /(^|[^A-Z0-9])AT4([^A-Z0-9]|$)/i], ['FR8', /(^|[^A-Z0-9])FR8([^A-Z0-9]|$)/i], ['SK8', /(^|[^A-Z0-9])SK8?([^A-Z0-9]|$)/i], ['MR9', /(^|[^A-Z0-9])MR9?([^A-Z0-9]|$)/i], ['MC8', /(^|[^A-Z0-9])MC8?([^A-Z0-9]|$)/i], ['UR9', /(^|[^A-Z0-9])UR9([^A-Z0-9]|$)/i], ['PS8', /(^|[^A-Z0-9])PS8([^A-Z0-9]|$)/i], ['UFABET7M', /UFABET7M|(^|[^A-Z0-9])(?:UFA)?7M([^A-Z0-9]|$)/i]];
   for (const [company, pattern] of rules) if (pattern.test(n)) return company;
   return current || null;
 }

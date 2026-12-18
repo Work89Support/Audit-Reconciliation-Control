@@ -17,7 +17,8 @@ assert.match(app, /paymentTime ก่อน; ใช้ expiredTime เฉพา�
 assert.match(app, /ยอดถอน AT\/M ใช้ transferredAmount · ยอดถอน AZ\/CP\/LP\/12PAY ใช้ amount/);
 assert.match(app, /groupedCompanyOptions\(companies, company\)/);
 assert.match(app, /function reviewCompanyGroupsMarkup\(companies\)/);
-assert.match(app, /3 เครือบริษัท · เลือกบริษัทย่อย/);
+assert.ok(app.includes('${num(AUDIT_COMPANY_GROUPS.length)} เครือบริษัท · เลือกบริษัทย่อย'));
+assert.match(app, /name:"เครือ AMB"[\s\S]*companies:\["3NF"\]/);
 assert.match(app, /reviewCompanyGroupsMarkup\(companies\)/);
 assert.match(app, /function auditRuleBookMarkup\(selectedCompany = ""\)/);
 assert.match(app, /กติกาที่ระบบใช้จริง/);

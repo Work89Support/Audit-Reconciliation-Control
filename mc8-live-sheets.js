@@ -4,7 +4,7 @@
   const lateBblDisplay=root.LateBblDisplay||(typeof require==='function'?require('./late-bbl-display.js'):null);
   const auditPolicy=root.AuditVisiblePolicy||(typeof require==='function'?require('./audit-visible-policy.js'):null);
   const registryCatalog=root.Registry||(typeof require==='function'?require('./registry.js'):null);
-  const COMPANIES=Object.freeze(['3XB','MC8','MR9','PS8','UR9','AT4','FR8','SK8','UFABET7M']);
+  const COMPANIES=Object.freeze(['3NF','3XB','MC8','MR9','PS8','UR9','AT4','FR8','SK8','UFABET7M']);
   const BASE_SHEETS=Object.freeze(['AT ถ','AT ฝ','AZ ถ','AZ ฝ','CP ถ','CP ฝ','M ถ','M ฝ']);
   const LOCALPAY_SHEETS=Object.freeze(['LP ถ','LP ฝ']);
   const ANT_SHEETS=Object.freeze(['ANT ถ','ANT ฝ']);
@@ -28,7 +28,7 @@
   }
   const SEVEN_M_SHEETS=Object.freeze(['AT ถ','AT ฝ','CP ถ','CP ฝ','CY ถ','CY ฝ','AZ ฝ','M ถ','M ฝ','LO ถ','LO ฝ']);
   const SYS123_SHEETS=Object.freeze(['AT ถ','AT ฝ','AZ ฝ','CP ถ','CP ฝ','CY ถ','CY ฝ','LP ถ','LP ฝ']);
-  const SHEETS=Object.freeze([...new Set([...BASE_SHEETS,...LOCALPAY_SHEETS,...ANT_SHEETS,...SEVEN_M_SHEETS,...SYS123_SHEETS,BORROW_SHEET,SEVEN_M_BORROW_SHEET,...MANUAL_SHEETS])]);
+  const SHEETS=Object.freeze([...new Set([...BASE_SHEETS,...LOCALPAY_SHEETS,...ANT_SHEETS,...SEVEN_M_SHEETS,...SYS123_SHEETS,'ASKMEPAY ฝ',BORROW_SHEET,SEVEN_M_BORROW_SHEET,...MANUAL_SHEETS])]);
   const AUDIT_HEADERS=Object.freeze(['เงื่อนไขที่จับคู่','ต่างเวลา','ผลต่างยอด','สถานะ Audit']);
   const BO_HEADERS=Object.freeze(['รหัส','เวลา','ประเภท','ประเภทดำเนินการ','ยูสเซอร์','ธนาคาร','จำนวน','จำนวนที่ได้รับ','ค่าธรรรมเนียม','เวลาทำรายการ','หมายเหตุ','ผู้ดำเนินการ']);
   const BO_COMPACT_HEADERS=Object.freeze(['เวลา','ประเภท','ยูสเซอร์','บัญชี','บัญชีบริษัท','ยอดเงิน','โบนัส','โน้ต','ผู้ดำเนินการ','แก้ไข']);
@@ -86,6 +86,7 @@
 
   function directionOf(value){const s=String(value||'').trim().toLowerCase();return s==='deposit'||s==='ฝาก'?'deposit':s==='withdraw'||s==='ถอน'?'withdraw':s;}
   function providerOf(value){
+    if (/THPAY|ASKMEPAY/i.test(String(value||''))) return 'ASKMEPAY';
     const s=String(value||'').trim().toUpperCase();
     if(/(?:^|[^A-Z0-9])(?:ANT|ANYPAY)(?=$|[^A-Z0-9])/.test(s))return 'ANT';
     if(/AUTOPEER|\bATP\b/.test(s))return 'AT';
@@ -105,6 +106,7 @@
     return 'OTHER';
   }
   function providerDisplayName(provider){
+    if (provider === 'ASKMEPAY') return 'ASKMEPAY';
     return {AT:'AUTOPEER',CP:'COREPAY',CY:'CYBERPLUS',AZ:'AZPAY',LP:'LOCALPAY',M:'MYPAY',ANT:'ANYPAY',MNP:'MONOPAY'}[provider]||'';
   }
   function isCanonicalProviderLabel(value,provider){
@@ -607,7 +609,7 @@
       }
       const bank=!source&&provider==='OTHER'&&(isStatement(row)||/\b(?:SCB|BBL|KBANK|KTB|TTB|BAY|TMN)\b/i.test(account));
       const tmn=/\bTMN\b/i.test(account)||String(registryCatalog?.byAccount?.(String(row.account).replace(/\D/g,''))?.bank||row.bank||row.pm?.bank||'').toUpperCase()==='TMN';
-      const split=!combinedBorrow(row)&&(!bank||isSys123(row.company)||(isSevenM(row.company)&&tmn));
+      const split=!combinedBorrow(row)&&(!bank||isSys123(row.company)||row.company==='3NF'||(isSevenM(row.company)&&tmn));
       const direction=split?directionOf(row.direction):'';
       const identity=bank?(String(row.account).replace(/\D/g,'')||account.replace(/ฝาก|ถอน/g,'').trim()):account;
       const key=`bo-account:${bank?'bank:'+identity:account}${split?':'+direction:''}`;
@@ -777,6 +779,7 @@
     return {pmCount:pm.size,pmCents,boCount:bo.size,boCents,waitingBoCount:waitingBo.size,waitingBoCents,closedWaitingBoCount:closedWaitingBo.size,waitingCrossDayCount:waitingCrossDay.size,waitingCrossDayCents:total(waitingCrossDay,'bo'),matchedCount:matched.length,matchedPmCents:matched.reduce((s,r)=>s+(cents(r.pmAmount)||0),0),matchedBoCents:matched.reduce((s,r)=>s+(cents(r.boAmount)||0),0),unmatchedPmCount:unmatchedPm.size,unmatchedPmCents:total(unmatchedPm,'pm'),unmatchedBoCount:unmatchedBo.size,unmatchedBoCents:total(unmatchedBo,'bo'),crossDayCount:crossDay.size,crossDayBoCents,duplicateCount:duplicate.size,duplicateCents:[...duplicate.values()].reduce((s,r)=>s+(cents(r.boAmount)??cents(r.pmAmount)??0),0),diffBeforeCents:pmCents-(boCents-crossDayBoCents-waitingBoCents),diffAfterCents:pmCents-(boCents-waitingBoCents)};
   }
   function providerSheets(company,rows=[]){
+    if (company === '3NF') return ['AT ฝ','AT ถ','ASKMEPAY ฝ'];
     if(isSevenM(company))return [...SEVEN_M_SHEETS,...sourceSheets(company)];
     if(isSys123(company))return [...SYS123_SHEETS,...sourceSheets(company)];
     const names=company==='3XB'||rows.some(row=>providerOf(row.account)==='LP')?[...BASE_SHEETS,...LOCALPAY_SHEETS]:[...BASE_SHEETS];
@@ -809,7 +812,7 @@
     const registry=registryCatalog,byAccount=new Map();
     rows.filter(isStatement).forEach(row=>{
       const account=String(row.account),meta=registry?.byAccount?.(account)||{},info=row.pm||{};
-      const bank=meta.bank||info.bank||row.bank||'STM',holder=shortHolder(meta.name||info.name||info.user),tmn=String(bank).toUpperCase()==='TMN',splitDirection=tmn||isSys123(company||row.company),direction=splitDirection?directionOf(row.direction):'',suffix=splitDirection?(direction==='deposit'?'D':direction==='withdraw'?'W':'ไม่ระบุ'):'D-W',groupId=splitDirection?`${account}:${direction}`:account,base=`STM ${bank}${holder?' '+holder:''} ${suffix}`;
+      const bank=meta.bank||info.bank||row.bank||'STM',holder=shortHolder(meta.name||info.name||info.user),tmn=String(bank).toUpperCase()==='TMN',splitDirection=tmn||isSys123(company||row.company)||(company||row.company)==='3NF',direction=splitDirection?directionOf(row.direction):'',suffix=splitDirection?(direction==='deposit'?'D':direction==='withdraw'?'W':'ไม่ระบุ'):'D-W',groupId=splitDirection?`${account}:${direction}`:account,base=`STM ${bank}${holder?' '+holder:''} ${suffix}`;
       const group=byAccount.get(groupId)||{key:`statement:${groupId}`,account,direction,base,label:base,rows:[]};
       group.rows.push(row);byAccount.set(groupId,group);
     });
@@ -979,6 +982,11 @@
   }
   function sourceCondition(row){
     if(row.waiting)return row.reason;
+    if(row.company==='3NF'){
+      const source=sourceColumns(row),pm=providerOfRow(row)!=='OTHER';
+      const fields=pm?`${/ASKMEPAY/.test(row.account)?'payer_username':'Username'} + ${source.amount} + ${source.time}`:`เวลา/วันที่มีผล ↔ ${row.direction==='deposit'?'Slip Date':'Date'} + Amount`;
+      return `AMB: ${fields} · ${row.isPair?'คู่เดียวตามกฎ':'ยังไม่พบคู่ครบตามกฎ ต้องตรวจหลักฐาน/เวลา/คู่ซ้ำ'}`;
+    }
     const catpay=row.company==='3XB'&&/CATPAY/i.test(row.account||'');
     if(catpay&&row.isPair&&Number.isFinite(row.catpayTimeToleranceSec)){
       const source=sourceColumns(row),identity=row.direction==='deposit'?'customerId / User':'transactionId / รหัส';
@@ -1004,6 +1012,10 @@
     return [row.pmTime||'',numeric(row.pmAmount)??'',pm.account||'',pm.tail||'',pm.bank||'',pm.name||pm.user||'',pm.user||'',pm.reference||'',row.pmDisplayRaw||row.pmRaw||pm.note||'',row.boTime||'',numeric(row.boAmount)??'',bo.account||'',bo.tail||'',bo.bank||'',bo.name||bo.user||'',bo.user||'',bo.reference||'',boNote,row.lateBbl?'หลักฐาน BBL ภายหลัง':row.waiting?'BO รอ STM/PM':row.isPair?'จับคู่ได้':'Exception',state,row.code||row.key,row.account||'',thaiDirection(row),secondsBetween(row),sourceCondition(row),row.case?.resolution_note||'',[`STM/PM ${row.pmSource?.row??''}`,`BO ${row.boSource?.row??''}`,row.waiting?'':`เวลา ${sources.time}`,row.waiting?'':`ยอด ${sources.amount}`].filter(v=>v&&!v.endsWith(' ')).join(' · '),amountDiff(row),status];
   }
   function leftExportValue(header,row){
+    if(row.company==='3NF'){
+      const selected={Username:row.pm?.user||'',payer_username:row.pm?.user||'','Updated Date':row.pmTime||'',update_date:row.pmTime||'',Amount:numeric(row.pmAmount)??'',amount:numeric(row.pmAmount)??'','Base Amount':numeric(row.pmAmount)??'',Status:row.isPair?'SUCCESS':'REVIEW',status:row.isPair?'SUCCESS':'REVIEW'};
+      if(Object.prototype.hasOwnProperty.call(selected,header))return selected[header];
+    }
     const pm=row.pm||{},provider=providerOf(row.account),code=(provider==='AT'?'autopeer':provider==='AZ'?'azpay':provider==='CP'?'corepay':provider==='LP'?'localpay':'mypays24');
     const source=sourceColumns(row),sourceTime=header=>header===source.time?row.pmTime||'':'';
     const amountValue=(...names)=>names.includes(source.amount)?(numeric(row.pmAmount)??''):'';
@@ -1046,6 +1058,8 @@
     return result;
   }
   function pmAmountHeader(headers,sheet){
+    if(headers.includes('Base Amount'))return 'Base Amount';
+    if(headers.includes('Amount'))return 'Amount';
     if(sheet.startsWith('statement:'))return 'ยอด Statement';
     if(sheet==='all'||/^(bo-account:|unassigned-pm:)/.test(sheet))return 'STM/PM · ยอด';
     const deposit=sheet.endsWith('ฝ');
@@ -1058,6 +1072,10 @@
     return [...standardProviderTemplates(schema,company,rows),...sourceSheets(company).map(boOnlyTemplate)];
   }
   function standardProviderTemplates(schema,company,rows=[]){
+    if(company==='3NF')return providerSheets(company,rows).map(name=>{
+      const left=name.startsWith('ASKMEPAY')?['payer_username','amount','update_date','status']:['Username',name.endsWith('ถ')?'Base Amount':'Amount','Updated Date','Status'];
+      return {name,headers:[...left,null,...BO_COMPACT_HEADERS],boStart:left.length+1};
+    });
     const base=(schema?.sheets||[]).filter(template=>BASE_SHEETS.includes(template.name));
     if(isSevenM(company))return SEVEN_M_SHEETS.map(name=>{const left=[...(SEVEN_M_LEFT[name]||[])],headers=[...left,null,...BO_COMPACT_HEADERS];return {name,headers,boStart:left.length+1};});
     if(isSys123(company))return SYS123_SHEETS.map(name=>{const left=[...(SYS123_LEFT[name]||[])],headers=[...left,null,...BO_COMPACT_HEADERS];return {name,headers,boStart:left.length+1};});

@@ -520,6 +520,7 @@ const Engine = (() => {
   }
 
   async function reconcile(stmRecords, boRecords, settings, masterAccounts, onProgress) {
+    if (typeof Formats !== 'undefined' && Formats.resolveAmbAccounts) boRecords = Formats.resolveAmbAccounts(stmRecords, boRecords);
     const bblControl = prepareBblStatements(stmRecords);
     if (bblControl.issues.length) throw new Error('BBL ต้องตรวจลำดับ/ยอดคงเหลือก่อนกระทบยอด: '+bblControl.issues[0].reason);
     stmRecords = bblControl.records;
@@ -1811,7 +1812,37 @@ const Engine = (() => {
       stmRecords.length = 0;
       stmRecords.push(...retained);
     }
+    // AMB has its own two/three-point policy. Reserve only reciprocal nearest
+    // candidates in the configured window; generic rescue may never weaken it.
+    const isAmb = r => auditCompanyOf(r) === '3NF';
+    const ambCandidate = (s,b) => {
+      if (!isAmb(s) || !isAmb(b) || s.date !== b.date || !isIsoDate(s.date)
+        || s.account !== b.account || s.direction !== b.direction
+        || !['deposit','withdraw'].includes(s.direction) || !!s.isPmChannel !== !!b.isPmChannel
+        || !(s.amount > 0) || s.amount !== b.amount || s.noTime || b.noTime
+        || !Number.isFinite(s.sec) || !Number.isFinite(b.sec)
+        || s.sec<0 || s.sec>=86400 || b.sec<0 || b.sec>=86400) return false;
+      if (s.isPmChannel && (!['AUTOPEER','ASKMEPAY'].includes(s.account)
+        || !String(s.memberCode || '').trim() || s.memberCode !== b.memberCode)) return false;
+      if (!s.isPmChannel && (s.bank !== 'KBANK' || b.bank !== 'KBANK' || !/^\d{6,20}$/.test(s.account))) return false;
+      const limit=Number(s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit);
+      return Number.isFinite(limit) && limit>=0 && timeDistance(s,b)<=limit;
+    };
+    const ambMatched=new Set();
+    const nearest=(rows,src)=>{
+      const ordered=rows.map(row=>({row,dt:timeDistance(src,row)})).sort((a,b)=>a.dt-b.dt);
+      return ordered.length && (ordered.length===1 || ordered[0].dt<ordered[1].dt) ? ordered[0].row : null;
+    };
+    for (const s of stmRecords.filter(isAmb)) {
+      const b=nearest(boRecords.filter(b=>ambCandidate(s,b)),s);
+      if (!b || nearest(stmRecords.filter(other=>ambCandidate(other,b)),b)!==s) continue;
+      const index=boRecords.indexOf(b);
+      if (boUsed[index]) continue;
+      boUsed[index]=1;ambMatched.add(s);
+      matched.push({s,b,dt:timeDistance(s,b),ambMatch:true});
+    }
     const identityCandidate = (s, b) => {
+      if (isAmb(s) || isAmb(b)) return false;
       if (!sameCompany(s, b) || !String(s.company || s.subco || "").trim()) return false;
       if (isSys123PmPair(s, b) || xbProviderRefConflict(s, b) || xbMemberConflict(s, b)) return false;
       if (s.date !== b.date || !isIsoDate(s.date)) return false;
@@ -1859,6 +1890,7 @@ const Engine = (() => {
       });
     }
     const dirOK = (s, b) => {
+      if (isAmb(s) || isAmb(b)) return false;
       if (identityAmbiguous.has(s) || identityAmbiguous.has(b)) return false;
       if (xbProviderRefConflict(s, b)) return false;
       if (xbMemberConflict(s, b)) return false;
@@ -1896,6 +1928,7 @@ const Engine = (() => {
       10000,
       (s) => {
         if (internalTransferMatched.has(s)) return;
+        if (ambMatched.has(s)) return;
         if (tmnOcrAmountMatched.has(s)) return;
         if (xbProviderRefMatched.has(s)) return;
         if (providerIdentityMatched.has(s)) return;
@@ -2077,7 +2110,7 @@ const Engine = (() => {
     boRecords.forEach((b,ci) => {
       if (!boUsed[ci]) rescueBoGroupCount.set(rescueGroupKey(b),(rescueBoGroupCount.get(rescueGroupKey(b))||0)+1);
     });
-    const rescueEligible = (s, b) => sameCompany(s, b)
+    const rescueEligible = (s, b) => !isAmb(s) && !isAmb(b) && sameCompany(s, b)
       && !!String(s.company || s.subco || "").trim()
       && !xbProviderRefConflict(s, b)
       && !xbMemberConflict(s, b)
@@ -2411,6 +2444,7 @@ const Engine = (() => {
     const FROM_RE = /(?:จาก|ไป|from|to)\s*([A-Z]{2,6})?\s*[xX](\d{3,4})/;
     const BANK_ALIAS = { KBANK: "KBANK", KPLUS: "KBANK", SCB: "SCB", GSB: "GSB", BBL: "BBL", KTB: "KTB", BAAC: "BAAC", TTB: "TTB", BAY: "BAY", KK: "KKP", KKP: "KKP", UOB: "UOB", CIMB: "CIMB", LHB: "LHB", TISCO: "TISCO", GHB: "GHB" };
     matched.forEach((m) => {
+      if (m.ambMatch) return; // AMB uses the requested two/three fields only.
       const truth = masterBank.get(m.s.account);
       /* ไฟล์ PM ใช้ชื่อ provider (เช่น AUTOPEER/CYBERPLUS) เป็น match key ไม่ใช่
          เลขบัญชีธนาคารบริษัท จึงห้ามนำ provider ไปเทียบกับ master account list
@@ -2580,6 +2614,7 @@ const Engine = (() => {
       matchEvidence: matched.map((m) => ({
         ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
           ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
+        ...(m.ambMatch ? {ambMatched:true,ambPolicy:'3nf-amb-v1'} : {}),
         company: m.b.company || m.b.subco || null,
         account: m.b.account,
         direction: m.b.direction,
@@ -2624,7 +2659,7 @@ const Engine = (() => {
         sys123ManualAutoClosed: !!m.sys123ManualAutoClosed,
         manualReview: isManualBo(m.b) && !m.sys123ManualAutoClosed,
         customer: {
-          bo: { account: m.b.custAccount || "", name: m.b.custName || "", user: m.b.memberCode || "", reference: m.b.ref || "", performedBy: m.b.performedBy || "", providerReference: sapanProviderId(m.b.note) || sapanProviderId(m.b.raw), note: sapanProviderId(m.b.note) || sapanProviderId(m.b.raw) || m.b.note || "" },
+          bo: { ...(auditCompanyOf(m.b)==='3NF'?{bank:m.b.boIdentityRaw||m.b.bank||''}:{}), account: m.b.custAccount || "", name: m.b.custName || "", user: m.b.memberCode || "", reference: m.b.ref || "", performedBy: m.b.performedBy || "", providerReference: sapanProviderId(m.b.note) || sapanProviderId(m.b.raw), note: sapanProviderId(m.b.note) || sapanProviderId(m.b.raw) || m.b.note || "" },
           stm: customerEvidence(m.s),
         },
         boAmount: m.b.amount,
@@ -2685,7 +2720,7 @@ const Engine = (() => {
         employee: (b && b.username) || (s && s.username) || "ไม่ระบุ",
         customerDetails: {
           ...(matchingCheck ? { matchingCheck } : {}),
-          bo: b ? { user: b.memberCode || "", account: b.custAccount || "", name: b.custName || "", reference: b.ref || "", providerReference: sapanProviderId(b.note) || sapanProviderId(b.raw), origin: b.via || "", performedBy: b.performedBy || "", note: sapanProviderId(b.note) || sapanProviderId(b.raw) || b.note || "" } : null,
+          bo: b ? { ...(auditCompanyOf(b)==='3NF'?{bank:b.boIdentityRaw||b.bank||''}:{}), user: b.memberCode || "", account: b.custAccount || "", name: b.custName || "", reference: b.ref || "", providerReference: sapanProviderId(b.note) || sapanProviderId(b.raw), origin: b.via || "", performedBy: b.performedBy || "", note: sapanProviderId(b.note) || sapanProviderId(b.raw) || b.note || "" } : null,
           stm: s ? { ...customerEvidence(s), sourceFileId: s.source_file_id || null, sourceRow: s.rowNo ?? null } : null,
         },
         assignee: "audit_som",

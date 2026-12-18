@@ -52,6 +52,12 @@ const Formats = (() => {
   /* ---------------- นิยามรูปแบบ ---------------- */
   const SPECS = [
     {
+      code: "bo_amb",
+      label: "BO เครือ AMB แยกฝาก-ถอน",
+      side: "bo",
+      need: ["Bank", "Username", "Date", "Amount", "Finance Type", "Slip Date"],
+    },
+    {
       code: "bo_transaction_export",
       label: "รายงานธุรกรรม BO",
       side: "bo",
@@ -105,7 +111,7 @@ const Formats = (() => {
      เช่น MYPAY(id,amount,provider,status,requestTime) · ATP(วันที่,Ref,Username,ธนาคาร,สร้างฝาก,โอนจริง,Status)
           CBY(วันที่ทำรายการ,Ref Id,จำนวนเงิน,สถานะ) · CBY ถอน(...,จำนวนเงิน,ค่าธรรมเนียม,รวมหักเงิน,สถานะ)
      ตรวจจับจาก: มีคอลัมน์วันที่ + สถานะ + ยอด (และไม่เข้า SPEC อื่น) */
-  const PM_DATE = ["paymenttime", "expiredtime", "updatetime", "วันเวลาอัพเดต", "วันเวลา", "วันที่ทำรายการ", "วันที่", "requesttime"];
+  const PM_DATE = ["paymenttime", "expiredtime", "updatetime", "updateddate", "updatedate", "วันเวลาอัพเดต", "วันเวลา", "วันที่ทำรายการ", "วันที่", "requesttime"];
   const PM_STATUS = ["status", "สถานะ"];
   // Some provider withdrawal exports omit every time column while a payout is
   // still Pending. They remain valid control files: the pending rows must be
@@ -273,6 +279,7 @@ const Formats = (() => {
 
   const PM_CHANNELS = ["CYBERPLUS", "CYNERPLUS", "CYBER", "AUTOPEER", "AZPAY", "ATP", "COREPAY", "CPPAY", "CP2", "CPXM", "12PAY", "123PAY", "MYPAY", "LOCALPAY", "QPAY", "CELOX", "CLX", "MONOPAY", "MNP", "CATPAY", "JINLIPAY", "JLP"];
   const canonicalPm = (ch) => {
+    if (/^(?:\(\s*0\s*\)\s*)?(?:THPAY|ASKMEPAY)$/i.test(String(ch || '').trim())) return 'ASKMEPAY';
     if (/(?:^|[^A-Z0-9])(?:ANT|ANYPAY)(?=$|[^A-Z0-9])/i.test(String(ch || ""))) return "ANT";
     const s = String(ch || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     // CATPAY contains ATP: resolve the explicit provider before AUTOPEER.
@@ -321,7 +328,7 @@ const Formats = (() => {
   const XB_COMPANIES = new Set(["3XB", "MC8", "MR9", "PS8", "UR9"]);
   const SYS123_COMPANIES = new Set(["AT4", "FR8", "SK8"]);
   function companyOf(fileName) {
-    const known = String(fileName || '').match(/(?:^|[_\s-])(3XBET|3XB|3X|AT4|FR8|MC8|MR9|PS8|SK8|UFABET7M|UR9)(?=[_\s.-]|$)/i);
+    const known = String(fileName || '').match(/(?:^|[_\s-])(3NF|3XBET|3XB|3X|AT4|FR8|MC8|MR9|PS8|SK8|UFABET7M|UR9)(?=[_\s.-]|$)/i);
     if (known) return normalizeCompany(known[1]);
     const m = String(fileName || "").replace(/_/g, " ").match(/\b([A-Z]{2,4}\d{0,2})\b/);
     return m ? m[1].toUpperCase() : null;
@@ -337,6 +344,7 @@ const Formats = (() => {
   /* ---------------- ตัวแปลงต่อรูปแบบ ---------------- */
   const PM_PROVIDERS = [["catpay", "CATPAY"], ["jinlipay", "JINLIPAY"], ["jlp", "JINLIPAY"], ["monopay", "MONOPAY"], ["mnp", "MONOPAY"], ["celox", "CELOX"], ["localpay", "LOCALPAY"], ["locelpay", "LOCALPAY"], ["qpay", "QPAY"], ["mypay", "MYPAY"], ["autopeer", "AUTOPEER"], ["atp", "AUTOPEER"], ["azpay", "AZPAY"], ["corepay", "COREPAY"], ["cppay", "COREPAY"], ["cp2", "COREPAY"], ["cpxm", "COREPAY"], ["cyberplus", "CYBERPLUS"], ["cyberpay", "CYBERPLUS"], ["cby", "CYBERPLUS"], ["12pay", "12PAY"]];
   function pmProviderOf(fileName) {
+    if (/(?:^|[_\s-])3NF(?=[_\s.-]|$)/i.test(String(fileName || '')) && /THPAY|ASKMEPAY/i.test(String(fileName || ''))) return 'ASKMEPAY';
     const s = String(fileName || "").toLowerCase();
     if (canonicalPm(s) === "ANT") return "ANT";
     const hit = PM_PROVIDERS.find(([k]) => s.includes(k));
@@ -354,6 +362,7 @@ const Formats = (() => {
     return null;
   }
   function subcoOf(fileName, title) {
+    if (/(?:^|[_\s-])3NF(?=[_\s.-]|$)/i.test(String(fileName || ''))) return '3NF';
     const known = String(fileName || '').match(/(?:^|[_\s-])(3XBET|3XB|3X|AT4|FR8|MC8|MR9|PS8|SK8|UFABET7M|UR9)(?=[_\s.-]|$)/i);
     if (known) return normalizeCompany(known[1]);
     /* ไฟล์ Audit รวมของ 7M ใช้ชื่ออย่าง "20-09-26 7MPM.xlsx" ซึ่งไม่มี
@@ -446,7 +455,71 @@ const Formats = (() => {
     return out;
   }
 
+  // AMB exports phone-based member IDs as both numbers and text. Preserve the
+  // raw cell, and restore exactly one lost leading zero only for nine digits.
+  const ambUser = value => {
+    const text = String(value ?? '').trim();
+    return /^\d{9}$/.test(text) ? '0' + text : text;
+  };
+  function resolveAmbAccounts(stm, bo) {
+    return bo.map(row => {
+      if ((row.subco || row.company) !== '3NF' || row.isPmChannel || row.account !== 'KBANK') return row;
+      const accounts = [...new Set(stm.filter(s => (s.subco || s.company) === '3NF'
+        && !s.isPmChannel && (s.bank || s.channel) === 'KBANK'
+        && /^\d{6,20}$/.test(String(s.account || ''))).map(s => s.account))];
+      // A bank label cannot select between two company accounts.
+      return accounts.length === 1 ? {...row, account: accounts[0], accountResolution: 'unique-company-bank-statement'} : row;
+    });
+  }
+  function ambMissingBoDirections(files, job) {
+    if(job?.company!=='3NF')return [];
+    const required=['deposit','withdraw'].includes(job.direction)?[job.direction]:['deposit','withdraw'];
+    const names=files.filter(f=>f.format?.source==='bo').map(f=>String(f.file?.file_name||f.fileName||''));
+    return required.filter(direction=>!names.some(name=>(direction==='withdraw'
+      ? /(?:^|[_\-\s])W(?:[_\-\s.]|$)|ถอน|withdraw/i
+      : /(?:^|[_\-\s])D(?:[_\-\s.]|$)|ฝาก|deposit/i).test(name)));
+  }
+  function ambPmRow(f, r, i, drop, fileDir, meta) {
+    const status = valExact(f, r, 'Status').trim().toUpperCase();
+    if (status !== 'SUCCESS') return drop('รายการไม่สำเร็จ (PM: ' + (status || '-') + ') — 3NF รับเฉพาะ SUCCESS'), null;
+    const provider = meta?.provider;
+    if (!['AUTOPEER', 'ASKMEPAY'].includes(provider) || !fileDir
+      || provider === 'ASKMEPAY' && fileDir !== 'deposit') throw new Error('3NF: Provider/ทิศทางยังไม่เปิดใช้');
+    const amountColumn = provider === 'AUTOPEER' && fileDir === 'withdraw' ? 'Base Amount' : 'Amount';
+    const timeColumn = provider === 'AUTOPEER' ? 'Updated Date' : 'update_date';
+    const userColumn = provider === 'AUTOPEER' ? 'Username' : 'payer_username';
+    const t = stamp(valExact(f, r, timeColumn)), amount = num(valExact(f, r, amountColumn));
+    const memberCode = ambUser(valExact(f, r, userColumn));
+    if (!t?.hasTime || !(amount > 0) || !memberCode) throw new Error(`3NF PM แถว ${i+1}: ต้องมี ${userColumn}, ${amountColumn}, ${timeColumn} ที่ถูกต้อง`);
+    return {rowNo:i+1,source:'stm',formatCode:'pm_provider',company:'3NF',subco:'3NF',
+      account:provider,channel:provider,isPmChannel:true,bank:'',direction:fileDir,
+      date:t.date,sec:t.sec,amount:Math.round(amount*100)/100,memberCode,
+      status:'success',timeColumn,amountColumn,memberColumn:userColumn,minutePrecision:!t.secPrecision,
+      ref:valExact(f,r,provider==='AUTOPEER'?'Ref':'order_id'),raw:r.join(' | ')};
+  }
   const ROW = {
+    bo_amb(f, r, i, company, drop, fileDir) {
+      if (company !== '3NF') throw new Error('BO AMB เปิดใช้เฉพาะ 3NF');
+      if (!fileDir) throw new Error('3NF BO ต้องระบุไฟล์ฝาก D หรือถอน W');
+      const label = valExact(f,r,'Bank').trim(), finance = valExact(f,r,'Finance Type').trim().toUpperCase();
+      const info = /^\(\s*0\s*\)\s*(BONUS|CASHBACK|ADDCREDIT|AFF|CANCEL)/i.test(label);
+      const channel = /KPLUS_ADB/i.test(label) ? 'KBANK' : /AUTOPEER/i.test(label) ? 'AUTOPEER' : /ASKMEPAY|THPAY/i.test(label) ? 'ASKMEPAY'
+        : label.replace(/^\(\s*\d+\s*\)\s*/, '').trim().toUpperCase();
+      const isPmChannel = ['AUTOPEER','ASKMEPAY'].includes(channel);
+      const timeColumn = !isPmChannel && fileDir === 'deposit' ? 'Slip Date' : 'Date';
+      const boT=stamp(valExact(f,r,'Date')),t=stamp(valExact(f,r,timeColumn));
+      const amount=num(valExact(f,r,'Amount'));
+      if (info) return {rowNo:i+1,company,subco:company,kind:'xb_information',source:'bo',formatCode:'bo_amb',
+        infoCategory:channel,exclusionReason:'เครดิตประกอบ ไม่ใช่รายการฝากถอนเงินจริง',amount,raw:r.join(' | ')};
+      if (!label || !(amount>0) || !boT?.hasTime || !t?.hasTime) throw new Error(`3NF BO แถว ${i+1}: Bank, Amount หรือ ${timeColumn} ไม่ครบ`);
+      return {rowNo:i+1,source:'bo',formatCode:'bo_amb',company,subco:company,
+        account:channel,channel,bank:isPmChannel?'':channel,isPmChannel,direction:fileDir,
+        date:t.date,sec:t.sec,boDate:boT.date,boSec:boT.sec,bankDate:t.date,bankSec:t.sec,
+        timeColumn,matchTimeColumn:timeColumn,amountColumn:'Amount',amount:Math.round(amount*100)/100,
+        memberCode:ambUser(valExact(f,r,'Username')),custAccount:valExact(f,r,'Bank Account'),
+        custName:valExact(f,r,'Full Name'),boIdentityRaw:label,via:finance,
+        note:valExact(f,r,'Remark'),performedBy:valExact(f,r,'Create By'),minutePrecision:!t.secPrecision,raw:r.join(' | ')};
+    },
     bo_transaction_export(f, r, i, company, drop) {
       const boT = stamp(val(f, r, "เวลา"));
       const bankT = stamp(val(f, r, "เวลาทำรายการ")) || boT;
@@ -566,6 +639,7 @@ const Formats = (() => {
        คอลัมน์: id, amount, provider, status, requestTime, fee, reference, customerId, realAmount, payee, paymentTime ...
        กรองเฉพาะ Success · ทิศทางจากชื่อไฟล์ (ฝาก/ถอน) หรือ prefix ของ id (DEP/WD) */
     pm_provider(f, r, i, company, drop, fileDir, meta) {
+      if (normalizeCompany(meta?.subco || company) === '3NF') return ambPmRow(f, r, i, drop, fileDir, meta);
       const status = valAny(f, r, ["status", "สถานะ"]).toLowerCase();
       const submitStatus = valAny(f, r, ["submitStatus", "สถานะส่งจ่าย"]).toLowerCase();
       const id = valAny(f, r, ["id", "OrderId", "Ref Id", "Ref", "reference"]);
@@ -640,6 +714,7 @@ const Formats = (() => {
           : "Provider นอกขอบเขต Audit เครือ XB (ใช้ AT/AZ/CP/M/CYBER/12PAY และ LOCALPAY/CELOX เฉพาะ 3XB และ MONOPAY เฉพาะ MR9)"), null;
       }
       const xbPolicy = XB_COMPANIES.has(subco) && (xbProviders.includes(provider) || threeXbOnlyProvider || mr9OnlyProvider);
+      // CELOX withdrawals use transactionId, transferredAmount and updateTime.
       const celoxWithdrawal = subco === "3XB" && provider === "CELOX" && dir === "withdraw";
       const jinlipayWithdrawal = subco === "3XB" && provider === "JINLIPAY" && dir === "withdraw";
       // 3XB CATPAY deposits settle only with the provider's successed status.
@@ -1075,7 +1150,7 @@ const Formats = (() => {
     const key=String(value||'').trim().replace(/\s+/g,'').toLowerCase();
     return /^(เก็บ|collect)$/.test(key)?'เก็บ':/^(ฝากaff|aff|affiliate)$/.test(key)?'ฝาก AFF':/^(โบนัส|bonus|กิจกรรม|activity)$/.test(key)?'โบนัส':/^(ยกเลิก|cancel|cancelled|canceled)$/.test(key)?'ยกเลิก':'';
   }
-  return { SPECS, detect, parse, stamp, channelOf, companyOf, canonicalPm, isPm, pipe, merge, xbInformationCategory };
+  return { SPECS, detect, parse, stamp, channelOf, companyOf, canonicalPm, isPm, pipe, merge, xbInformationCategory, resolveAmbAccounts, ambMissingBoDirections };
 })();
 
 if (typeof window !== "undefined") window.Formats = Formats;

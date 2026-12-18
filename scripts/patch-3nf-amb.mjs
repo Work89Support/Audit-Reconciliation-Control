@@ -1,0 +1,84 @@
+// Install AMB modules in existing workers without replacing their graph/settings.
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import assert from 'node:assert/strict';
+const root=new URL('../',import.meta.url);
+const source=name=>fs.readFileSync(new URL(name,root),'utf8');
+const between=(text,start,end)=>{const a=text.indexOf(start),b=text.indexOf(end,a);assert(a>=0&&b>a,'AMB source boundary changed');return text.slice(a,b);};
+function install(code,before,after){
+  if(code.includes(after))return code;
+  assert.equal(code.split(before).length-1,1,'AMB anchor drifted: '+before.slice(0,100));
+  return code.replace(before,after);
+}
+// Transplant only AMB additions. Production-specific aliases, registrations,
+// parser recovery code and unrelated company rules remain byte-for-byte intact.
+export function patchAmbRuntime(code){
+  const formats=source('formats.js'),registry=source('registry.js'),engine=source('engine.js');
+  code=install(code,'  const SPECS = [','  const SPECS = [\n'+between(formats,'    {\n      code: "bo_amb",','    {\n      code: "bo_transaction_export",'));
+  code=install(code,'"updatetime", "วันเวลาอัพเดต"','"updatetime", "updateddate", "updatedate", "วันเวลาอัพเดต"');
+  code=install(code,'  const canonicalPm = (ch) => {','  const canonicalPm = (ch) => {\n'+formats.split('  const canonicalPm = (ch) => {\n')[1].split('\n')[0]);
+  const companyHeader=between(code,'  function companyOf(fileName) {','  const OK_STATUS');
+  code=code.replace(companyHeader,companyHeader.replace('(3XBET|3XB|3X|AT4|','(3NF|3XBET|3XB|3X|AT4|'));
+  for(const marker of ['  function pmProviderOf(fileName) {','  function subcoOf(fileName, title) {'])
+    code=install(code,marker,marker+'\n'+formats.split(marker+'\n')[1].split('\n')[0]);
+  const helpers=between(formats,'  // AMB exports phone-based member IDs','  const ROW = {');
+  code=install(code,'  const ROW = {',helpers+'  const ROW = {');
+  code=install(code,'  const ROW = {\n','  const ROW = {\n'+between(formats,'    bo_amb(','    bo_transaction_export('));
+  const provider='    pm_provider(f, r, i, company, drop, fileDir, meta) {';
+  code=install(code,provider,provider+'\n'+formats.split(provider+'\n')[1].split('\n')[0]);
+  code=install(code,'merge, xbInformationCategory };','merge, xbInformationCategory, resolveAmbAccounts, ambMissingBoDirections };');
+  code=install(code,'  const TITLE_RE',between(registry,'  // AMB provider aliases','  const TITLE_RE')+'  const TITLE_RE');
+  code=install(code,'  const PM_KW = {','  const PM_KW = { thpay:"ASKMEPAY", askmepay:"ASKMEPAY",');
+  const direction='    const direction = dirOf(fileName);';
+  code=install(code,direction,direction+'\n'+between(registry,'    // Read a new AMB account','    if (pm){'));
+  const reconcile='  async function reconcile(stmRecords, boRecords, settings, masterAccounts, onProgress) {';
+  code=install(code,reconcile,reconcile+'\n'+engine.split(reconcile+'\n')[1].split('\n')[0]);
+  const identity='    const identityCandidate = (s, b) => {';
+  code=install(code,identity,between(engine,'    // AMB has its own two/three-point policy.',identity)+identity);
+  code=install(code,identity,identity+'\n      if (isAmb(s) || isAmb(b)) return false;');
+  const dir='    const dirOK = (s, b) => {';
+  code=install(code,dir,dir+'\n      if (isAmb(s) || isAmb(b)) return false;');
+  const matched='        if (internalTransferMatched.has(s)) return;';
+  code=install(code,matched,matched+'\n        if (ambMatched.has(s)) return;');
+  code=install(code,'const rescueEligible = (s, b) => sameCompany(s, b)','const rescueEligible = (s, b) => !isAmb(s) && !isAmb(b) && sameCompany(s, b)');
+  const truth='      const truth = masterBank.get(m.s.account);';
+  code=install(code,truth,'      if (m.ambMatch) return; // AMB uses the requested two/three fields only.\n'+truth);
+  const evidence='          ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),';
+  code=install(code,evidence,evidence+'\n        ...(m.ambMatch ? {ambMatched:true,ambPolicy:\'3nf-amb-v1\'} : {}),');
+  code=install(code,'bo: { account: m.b.custAccount','bo: { ...(auditCompanyOf(m.b)===\'3NF\'?{bank:m.b.boIdentityRaw||m.b.bank||\'\'}:{}), account: m.b.custAccount');
+  code=install(code,'bo: b ? { user: b.memberCode','bo: b ? { ...(auditCompanyOf(b)===\'3NF\'?{bank:b.boIdentityRaw||b.bank||\'\'}:{}), user: b.memberCode');
+  const version=source('scripts/build-n8n-worker.mjs').match(/const WORKER_VERSION = "([^"]+)"/)[1];
+  return code.replace(/1\.9\.\d+(?:-[a-z0-9-]+)?/g,version);
+}
+export function patchAmbWorkflow(workflow) {
+  const next=structuredClone(workflow);
+  const targets=new Set(['แปลงรายการเป็นมาตรฐาน','กระทบยอดและสร้าง Exception']);
+  for(let i=0;i<next.nodes.length;i++){
+    const node=next.nodes[i];
+    if(targets.has(node.name))node.parameters.jsCode=patchAmbRuntime(node.parameters.jsCode);
+    if(node.name==='ตรวจรายการ PDF ก่อน OCR' && typeof node.parameters?.jsCode==='string')
+      node.parameters.jsCode=node.parameters.jsCode.replaceAll('(3XBET|3XB|3X|AT4|','(3NF|3XBET|3XB|3X|AT4|')
+        .replaceAll('(3XB|3X|AT4|','(3NF|3XB|3X|AT4|');
+  }
+  const calculate=next.nodes.find(n=>n.name==='กระทบยอดและสร้าง Exception');
+  if(!calculate)throw Error('Missing calculation node');
+  let code=calculate.parameters.jsCode;
+  const gate="const ambMissingBo=Formats.ambMissingBoDirections(files,job);\nif(ambMissingBo.length)return [{json:{job,result:null,exceptions:[],files:parseResults,quality_errors:[{parse_error:'3NF ต้องมี BO แยกฝาก-ถอนครบตามขอบเขต: ขาด '+ambMissingBo.join(', ')}]},pairedItem:{item:0}}];\n";
+  if(!code.includes('const ambMissingBo=')){
+    if(!code.includes('const stm=[],bo=[];'))throw Error('AMB BO coverage anchor changed');
+    code=code.replace('const stm=[],bo=[];',gate+'const stm=[],bo=[];');
+  }
+  const anchor='// เมลอาจแนบไฟล์ STM/PM ชุดเดิมซ้ำต่างเวลา';
+  const marker='const resolvedAmbBo=Formats.resolveAmbAccounts(stm,bo);';
+  if(!code.includes(marker)){
+    if(!code.includes(anchor))throw Error('AMB account resolution anchor changed');
+    code=code.replace(anchor,marker+'\nbo.length=0;bo.push(...resolvedAmbBo);\n'+anchor);
+  }
+  code=code.replace("const systemOf=c=>['3XB'", "const systemOf=c=>c==='3NF'?'AMB':['3XB'");
+  calculate.parameters.jsCode=code;
+  return next;
+}
+if(process.argv[1]===fileURLToPath(import.meta.url))for(const file of process.argv.slice(2)){
+  const text=fs.readFileSync(file,'utf8'),before=JSON.parse(text);
+  fs.writeFileSync(file,JSON.stringify(patchAmbWorkflow(before),null,text.includes('\n  ')?2:0)+'\n');
+}
