@@ -19,6 +19,13 @@ policies, stored runs, accepted results, closed cases and permissions are retain
   equal-distance ties stay under review. Company, provider, direction and
   business-date boundaries remain unchanged.
 - KBANK retains the configured deposit/withdrawal windows (90/180 seconds).
+  Bank candidates are evaluated as connected batches before reserving rows.
+  In multi-candidate batches, explicit statement account tails are compared with
+  the last four positions of BO account masks (at least three visible digits).
+  Conflicting edges are removed. Only a unique maximum-cardinality,
+  minimum-time-cost assignment is accepted. Equal optimal assignments remain
+  under review; source row identities must be distinct. Batches above 12 rows
+  per side remain under review. PM keeps its reciprocal-nearest policy.
   Other companies retain their own rules. Generic rescue cannot widen the
   three-hour PM window. Historical results and closed cases are not rerun.
 - Convert timestamps carrying an explicit zone to Bangkok once. Bank wall-clock

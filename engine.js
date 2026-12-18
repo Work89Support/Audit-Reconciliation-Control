@@ -1833,7 +1833,69 @@ const Engine = (() => {
       const ordered=rows.map(row=>({row,dt:timeDistance(src,row)})).sort((a,b)=>a.dt-b.dt);
       return ordered.length && (ordered.length===1 || ordered[0].dt<ordered[1].dt) ? ordered[0].row : null;
     };
-    for (const s of stmRecords.filter(isAmb)) {
+    // 3NF KBANK: เลือกทั้งกลุ่มก่อนจองแถว ไม่ให้คู่ใกล้สุดรายแถวแย่งกัน
+    // เลขท้ายบัญชีใช้ตัดคู่ขัดกันเฉพาะกลุ่มที่มีหลายตัวเลือก; คงกฎสองจุดเดิม
+    // ในคู่เดี่ยว และรับเฉพาะ optimum ที่มีชุดเดียว ไม่เดาลำดับเมื่อเวลาเสมอกัน
+    const ambBankTailState=(s,b)=>{
+      const text=String(s.customerDescription||s.desc||s.raw||'');
+      const hit=text.match(/(?:รับโอนจาก|โอนจาก|โอนไป|จาก|ไป|from|to)\s*(?:(?:KBANK|KBNK|KTB|SCB|BBL|GSB|BAAC|TTB|BAY|KKP|UOB|CIMB|LHB|TISCO|GHB)\s*)?[xX×*]+\s*(\d{4})(?!\d)/i);
+      const tail=/^\d{4}$/.test(String(s.custAccountLast4||''))?String(s.custAccountLast4):hit?.[1]||'';
+      const account=String(b.custAccount||'').replace(/[\s-]/g,'');
+      if(!tail||account.length<4||!/^[\dxX*×]+$/.test(account))return 0;
+      const mask=account.toLowerCase().replace(/[*×]/g,'x').slice(-4);
+      if((mask.match(/\d/g)||[]).length<3)return 0;
+      return [...mask].every((c,i)=>c==='x'||c===tail[i])?1:-1;
+    };
+    const ambBankRows=stmRecords.filter(s=>isAmb(s)&&!s.isPmChannel);
+    const ambBankRaw=new Map(),ambBankRawPeers=new Map();
+    for(const s of ambBankRows){
+      const rows=boRecords.map((b,i)=>({b,i})).filter(({b,i})=>!boUsed[i]&&ambCandidate(s,b)).map(({i})=>i);
+      ambBankRaw.set(s,rows);
+      for(const i of rows){if(!ambBankRawPeers.has(i))ambBankRawPeers.set(i,[]);ambBankRawPeers.get(i).push(s);}
+    }
+    const ambBankEdges=new Map(),ambBankPeers=new Map();
+    for(const s of ambBankRows){
+      const raw=ambBankRaw.get(s)||[];
+      const rows=raw.filter(i=>(raw.length===1&&(ambBankRawPeers.get(i)||[]).length===1)||ambBankTailState(s,boRecords[i])>=0);
+      ambBankEdges.set(s,rows);
+      for(const i of rows){if(!ambBankPeers.has(i))ambBankPeers.set(i,[]);ambBankPeers.get(i).push(s);}
+    }
+    const ambBankVisited=new Set();
+    const ambBankSourceKey=r=>r.source_file_id&&Number.isInteger(r.rowNo)&&r.rowNo>0?JSON.stringify([r.source_file_id,r.rowNo]):null;
+    for(const start of ambBankRows){
+      if(ambBankVisited.has(start)||!(ambBankEdges.get(start)||[]).length)continue;
+      const sources=[],targets=new Set(),queue=[start];
+      while(queue.length){const s=queue.pop();if(ambBankVisited.has(s))continue;ambBankVisited.add(s);sources.push(s);
+        for(const i of ambBankEdges.get(s)||[]){if(targets.has(i))continue;targets.add(i);queue.push(...ambBankPeers.get(i)||[]);}}
+      const indexes=[...targets];
+      if(sources.length>12||indexes.length>12)continue;
+      const needsSourceProof=sources.some(s=>(ambBankRaw.get(s)||[]).length>1)
+        ||indexes.some(i=>(ambBankRawPeers.get(i)||[]).length>1);
+      if(needsSourceProof){const sk=sources.map(ambBankSourceKey),bk=indexes.map(i=>ambBankSourceKey(boRecords[i]));
+        if(sk.some(k=>!k)||bk.some(k=>!k)||new Set(sk).size!==sk.length||new Set(bk).size!==bk.length)continue;}
+      const sourceOrder=(a,b)=>a.sec-b.sec||String(a.source_file_id||'').localeCompare(String(b.source_file_id||''))||a.rowNo-b.rowNo;
+      sources.sort(sourceOrder);indexes.sort((a,b)=>sourceOrder(boRecords[a],boRecords[b]));
+      const positionOf=new Map(indexes.map((i,p)=>[i,p])),memo=new Map();
+      const solve=(position,mask)=>{
+        if(position===sources.length)return {matches:0,cost:0,ways:1,choice:-1};
+        const key=position+'|'+mask;if(memo.has(key))return memo.get(key);
+        const skipped=solve(position+1,mask);let best={...skipped,choice:-1};
+        for(const i of ambBankEdges.get(sources[position])||[]){const p=positionOf.get(i);if(mask&(1<<p))continue;
+          const rest=solve(position+1,mask|(1<<p));const matches=rest.matches+1,cost=rest.cost+timeDistance(sources[position],boRecords[i]);
+          if(matches>best.matches||matches===best.matches&&cost<best.cost)best={matches,cost,ways:rest.ways,choice:p};
+          else if(matches===best.matches&&cost===best.cost)best={...best,ways:Math.min(2,best.ways+rest.ways),choice:-1};}
+        memo.set(key,best);return best;
+      };
+      const optimum=solve(0,0);if(!optimum.matches||optimum.ways!==1)continue;
+      let mask=0;
+      for(let position=0;position<sources.length;position++){
+        const state=solve(position,mask);if(state.choice<0)continue;
+        mask|=1<<state.choice;const s=sources[position],i=indexes[state.choice],b=boRecords[i];
+        boUsed[i]=1;ambMatched.add(s);matched.push({s,b,dt:timeDistance(s,b),ambMatch:true,ambBankBatch:true,
+          ambBankTailProof:ambBankTailState(s,b)===1,ambBankGroup:{stm:sources.length,bo:indexes.length,matched:optimum.matches,unique:true}});
+      }
+    }
+    for (const s of stmRecords.filter(r=>isAmb(r)&&r.isPmChannel)) {
       const b=nearest(boRecords.filter(b=>ambCandidate(s,b)),s);
       if (!b || nearest(stmRecords.filter(other=>ambCandidate(other,b)),b)!==s) continue;
       const index=boRecords.indexOf(b);
@@ -2614,8 +2676,9 @@ const Engine = (() => {
       matchEvidence: matched.map((m) => ({
         ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
           ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
-        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':'3nf-amb-v1',
-          ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit)} : {}),
+        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':m.ambBankBatch?'3nf-amb-bank-batch-v3':'3nf-amb-v1',
+          ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit),
+          ...(m.ambBankBatch?{ambBankBatch:true,ambBankTailProof:m.ambBankTailProof,ambBankGroup:m.ambBankGroup}:{})} : {}),
         company: m.b.company || m.b.subco || null,
         account: m.b.account,
         direction: m.b.direction,
