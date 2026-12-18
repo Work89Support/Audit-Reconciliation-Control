@@ -13,8 +13,14 @@ policies, stored runs, accepted results, closed cases and permissions are retain
 
 - PM accepts only SUCCESS. PARTIAL, SUCCESSED, PENDING, CANCEL and TIMEOUT do
   not enter reconciliation. Unsupported providers/directions fail closed.
-- Deposit window: 90 seconds. Withdrawal window: 180 seconds. Use actual elapsed
-  seconds and reciprocal unique nearest candidates; ties stay under review.
+- AUTOPEER deposit/withdrawal and THPAY/ASKMEPAY deposit use a three-hour
+  (10,800-second inclusive) window, approved 18 December 2026. Username and
+  exact amount remain mandatory. Select reciprocal unique nearest candidates;
+  equal-distance ties stay under review. Company, provider, direction and
+  business-date boundaries remain unchanged.
+- KBANK retains the configured deposit/withdrawal windows (90/180 seconds).
+  Other companies retain their own rules. Generic rescue cannot widen the
+  three-hour PM window. Historical results and closed cases are not rerun.
 - Convert timestamps carrying an explicit zone to Bangkok once. Bank wall-clock
   timestamps remain unchanged. Retain original cells in evidence.
 - Restore one lost leading zero on nine-digit numeric phone member IDs only.

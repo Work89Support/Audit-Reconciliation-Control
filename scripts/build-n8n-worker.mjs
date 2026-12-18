@@ -7,8 +7,8 @@ import {claimBody,failureWorkflow} from './patch-worker-failure-recovery.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (name) => readFile(path.join(root, name), "utf8");
-const WORKER_VERSION = "1.9.112-3nf-amb";
-const PARSER_VERSION = "1.9.112-3nf-amb";
+const WORKER_VERSION = "1.9.113-3nf-pm-3h";
+const PARSER_VERSION = "1.9.113-3nf-pm-3h";
 const [formats, rules, registry, engine, pdfOriginal, tmnVisualReview, reviewedPdfRecovery] = await Promise.all([
   read("formats.js"),
   read("rules.js"),

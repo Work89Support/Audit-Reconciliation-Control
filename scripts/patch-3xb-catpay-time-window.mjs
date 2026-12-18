@@ -26,7 +26,10 @@ const patches = [
 ];
 export function patchCatpayTimeWindowCode(code) {
   for (const [before, after] of patches) {
-    if (code.includes(after)) continue;
+    // New AMB diagnostics share the existing exception field; retain both
+    // policies when checking an already-patched worker for idempotence.
+    const ambAware=after.replace('? catpayReviewCheck(s, b) : null;', '? ambPmReviewCheck(s,b) || catpayReviewCheck(s, b) : null;');
+    if (code.includes(after) || code.includes(ambAware)) continue;
     assert.equal(code.split(before).length - 1, 1, 'CATPAY time-window anchor drifted');
     code = code.replace(before, after);
   }
