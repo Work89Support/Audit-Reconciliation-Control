@@ -21,7 +21,8 @@ policies, stored runs, accepted results, closed cases and permissions are retain
   exact amount remain mandatory. Select reciprocal unique nearest candidates;
   equal-distance ties stay under review. Company, provider, direction and
   business-date boundaries remain unchanged.
-- KBANK and SCB retain the configured deposit/withdrawal windows (90/180 seconds).
+- KBANK and SCB deposits and withdrawals use an inclusive three-hour (10,800-second) window, approved 19 December 2026. Company, bank, company account, direction, date and exact amount must still agree; ambiguous or unproven batches stay for review. Other companies retain their configured windows.
+- Unmatched 3NF SCB BO rows at 23:00:00–23:59:59 are waiting cross-day cases, with the existing yellow review state and cross-day preparation actions. Deposits use Slip Date and withdrawals use Date. This classification does not match, approve or close a case; rows that already match remain matched. PM providers and other banks keep their existing policies.
   Bank candidates are evaluated as connected batches before reserving rows.
   In multi-candidate batches, explicit statement account tails are compared with
   the last four positions of BO account masks (at least three visible digits).

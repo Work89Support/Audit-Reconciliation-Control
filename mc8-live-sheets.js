@@ -977,8 +977,10 @@
       &&[row.ambPolicy,check?.policy].includes('3nf-amb-askmepay-withdraw-v1');
   }
   function ambCaseExplanation(item){
-    if(String(item?.company||'').toUpperCase()!=='3NF'||!/(?:AUTOPEER|ASKMEPAY|THPAY)/i.test(String(item?.account||'')))return '';
+    if(String(item?.company||'').toUpperCase()!=='3NF')return '';
     const check=(item.customerDetails||item.customer_details)?.matchingCheck;
+    if(check?.policy==='3nf-amb-bank-3h-v1'&&check.message)return check.message;
+    if(!/(?:AUTOPEER|ASKMEPAY|THPAY)/i.test(String(item?.account||'')))return '';
     if(['3nf-amb-pm-3h-v2','3nf-amb-askmepay-withdraw-v1'].includes(check?.policy)&&check.message)return check.message;
     return 'ผลตรวจเดิมของ 3NF PM: ตรวจยูส ยอด เวลา และคู่กำกวมตามรอบที่บันทึกไว้ ยังไม่ได้รันประเมินใหม่ด้วยกรอบ 3 ชั่วโมง';
   }
@@ -995,6 +997,7 @@
   function sourceCondition(row){
     if(row.waiting)return row.reason;
     if(row.company==='3NF'){
+      if(row.ambPolicy==='3nf-amb-bank-3h-v1')return `AMB: เวลา/วันที่มีผล ↔ ${row.direction==='deposit'?'Slip Date':'Date'} + Amount · กรอบ 3 ชั่วโมง (10800 วินาที) · คู่เดียวตามกฎ`;
       if(ambOrderWithdrawal(row)){
         const explanation=row.isPair?`รหัสอ้างอิงและยอดตรง · update_date ↔ Date ต่าง ${secondsBetween(row)} · กรอบ 3 ชั่วโมง (10800 วินาที) · คู่เดียวไม่กำกวม`:ambCaseExplanation(row.case);
         return `AMB: orderId ↔ THPAY Order ID + amount ↔ Amount + update_date ↔ Date · ${explanation}`;

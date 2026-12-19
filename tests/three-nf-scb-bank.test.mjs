@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),sheets=require('../mc8-live-sheets.js'),schema=require('../mc8-sheet-schema.js');
+const menuContext=vm.createContext({console});vm.runInContext(fs.readFileSync('cross-day-workbench.js','utf8')+'\nglobalThis.api=CrossDayWorkbench',menuContext);
 const paths=['n8n/audit-headless-worker.json','n8n/audit-round-worker.json','n8n/audit-account-recheck.json',process.env.AMB_LIVE_AUTO,process.env.AMB_LIVE_MANUAL].filter(Boolean);
 const copies=[null,...paths.flatMap(p=>JSON.parse(fs.readFileSync(p)).nodes.filter(n=>['แปลงรายการเป็นมาตรฐาน','กระทบยอดและสร้าง Exception'].includes(n.name)).map(n=>n.parameters.jsCode))];
 for(const code of copies){
@@ -13,13 +16,43 @@ for(const code of copies){
  const rec=(s,b)=>E.reconcile(s,b,{toleranceDeposit:90,toleranceWithdraw:180,exactUniqueTolerance:86400,rules:{crossDay:true}},[],null);
  const dep=bo('deposit','2026-12-18T19:00:00+07:00','2026-12-18T13:00:00+07:00');
  assert.equal(dep[0].sec,13*3600,'SCB deposits match Slip Date, not BO processing Date');
- let result=await rec([source(13*3600)],dep);assert.equal(result.matched,1);assert.equal(result.matchEvidence[0].ambPolicy,'3nf-amb-scb-batch-v1');assert.equal(result.matchEvidence[0].account,'9999990002');
+ let result=await rec([source(13*3600)],dep);assert.equal(result.matched,1);assert.equal(result.matchEvidence[0].ambPolicy,'3nf-amb-bank-3h-v1');assert.equal(result.matchEvidence[0].account,'9999990002');
  const wit=bo('withdraw','2026-12-18T13:00:00+07:00','2026-12-18T19:00:00+07:00');
  assert.equal(wit[0].sec,13*3600,'SCB withdrawals match Date');
  assert.equal((await rec([source(13*3600,100,'withdraw')],wit)).matched,1);
- for(const [direction,rows,tolerance] of [['deposit',dep,90],['withdraw',wit,180]]){
+ for(const direction of ['deposit','withdraw'])for(const time of ['22:59:59','23:00:00','23:59:59']){
+  const stamp='2026-12-18T'+time+'+07:00',rows=bo(direction,stamp,stamp),late=time.startsWith('23:');
+  const before=JSON.stringify(rows),result=await rec([source(12*3600,999,direction)],rows);
+  const e=result.exceptions.find(e=>e.systemAmount===100);
+  assert.equal(e.type,late?'cross_day':'missing_stm','Only unmatched final-hour SCB BO rows wait cross-day');
+  assert.equal(JSON.stringify(rows),before,'Classification does not change original records');
+  if(late){
+   const item={id:'SYNTHETIC-LATE',company:'3NF',account:'9999990002',direction:e.direction,status:'pending_next_day',ex_type:e.type,
+    system_amount:e.systemAmount,bank_amount:e.bankAmount,bo_date:rows[0].date,bo_time:time,customer_details:e.customerDetails};
+   assert(menuContext.api.eligible({type:e.type,status:item.status}),'Existing cross-day menu accepts the correctly classified case');
+   const exportRows=sheets.rowsOf({run:{business_date:'2026-12-18',summary:{}},cases:[item]},'3NF');
+   const exported=sheets.buildAuditExportSheets(exportRows,'3NF','2026-12-18',true,schema)[0];
+   assert.equal(exported.rowTones[0],'warning','Web/Excel use the yellow cross-day state');
+   const exact=await rec([source(rows[0].sec,100,direction)],rows);
+   assert.equal(exact.matched,1,'A valid same-day final-hour pair remains matched');
+   assert.equal(exact.exceptions.length,0,'Never turn a successful pair into a waiting case');
+  }
+ }
+ const lateDate='2026-12-18T23:10:00+07:00',earlyDate='2026-12-18T12:10:00+07:00';
+ assert(!bo('deposit',lateDate,earlyDate)[0].lateNight,'Deposits classify by Slip Date, not processing Date');
+ assert(bo('deposit',earlyDate,lateDate)[0].lateNight);
+ assert(bo('withdraw',lateDate,earlyDate)[0].lateNight,'Withdrawals classify by Date');
+ assert(!bo('withdraw',earlyDate,lateDate)[0].lateNight);
+ for(const label of ['( 1 ) KBANK','( 0 ) AUTOPEER','( 0 ) ASKMEPAY']){
+  const rows=F.parse('3NF_BO_W.xlsx',[headers,[label,'SYNTHETIC',lateDate,'',100,'AUTO','']], '2026-12-18').records;
+  assert(!rows[0].lateNight,'Other banks and PM providers retain their existing policy');
+ }
+ for(const [direction,rows,tolerance] of [['deposit',dep,10800],['withdraw',wit,10800]]){
   assert.equal((await rec([source(13*3600+tolerance,100,direction)],rows)).matched,1);
-  assert.equal((await rec([source(13*3600+tolerance+1,100,direction)],rows)).matched,0,'SCB uses existing bank window, never the PM three-hour window');
+  const outside=await rec([source(13*3600+tolerance+1,100,direction)],rows);
+  assert.equal(outside.matched,0,'SCB uses the approved inclusive three-hour window');
+  assert(outside.exceptions.every(e=>e.customerDetails.matchingCheck.policy==='3nf-amb-bank-3h-v1'&&e.customerDetails.matchingCheck.toleranceSec===10800));
+  assert(outside.exceptions.every(e=>sheets.ambCaseExplanation(e).includes('10800 วินาที')),'Drawer and Excel reasons describe the saved bank policy, not global 90/180 defaults');
  }
  assert.equal((await rec([source(13*3600,100,'withdraw')],dep)).matched,0,'Deposit and withdrawal never cross');
  assert.equal((await rec([source(13*3600,101)],dep)).matched,0);

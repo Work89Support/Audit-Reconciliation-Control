@@ -517,6 +517,9 @@ const Formats = (() => {
         account:channel,channel,bank:isPmChannel?'':channel,isPmChannel,direction:fileDir,
         ...(channel==='ASKMEPAY'&&fileDir==='withdraw'?{providerOrderId:valExact(f,r,'THPAY Order ID'),ref:valExact(f,r,'THPAY Order ID')}:{}),
         date:t.date,sec:t.sec,boDate:boT.date,boSec:boT.sec,bankDate:t.date,bankSec:t.sec,
+        // Unmatched SCB BO rows in the final hour wait for next-day STM.
+        // Deposits use Slip Date; withdrawals use Date. Matched rows stay matched.
+        ...(channel==='SCB'&&!isPmChannel&&t.sec>=82800&&t.sec<86400?{lateNight:true}:{}),
         timeColumn,matchTimeColumn:timeColumn,amountColumn:'Amount',amount:Math.round(amount*100)/100,
         memberCode:ambUser(valExact(f,r,'Username')),custAccount:valExact(f,r,'Bank Account'),
         custName:valExact(f,r,'Full Name'),boIdentityRaw:label,via:finance,

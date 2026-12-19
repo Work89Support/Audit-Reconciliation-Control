@@ -12,7 +12,7 @@ for(const code of copies){
  const pairs=r=>Array.from(r.matchEvidence,m=>[m.stm.row,m.bo.row]).sort((a,b)=>a[0]-b[0]);
  let r=await rec([s(1,36000,'6531'),s(2,36000,'1642')],[b(1,36000,'xxxx-xx164-2'),b(2,36000,'9999316531')]);
  assert.equal(r.matched,2);assert.deepEqual(pairs(r),[[1,2],[2,1]],'Account evidence, not row position, disambiguates equal times');
- assert(r.matchEvidence.every(m=>m.ambBankBatch&&m.ambBankTailProof&&m.ambPolicy==='3nf-amb-bank-batch-v3'));
+ assert(r.matchEvidence.every(m=>m.ambBankBatch&&m.ambBankTailProof&&m.ambPolicy==='3nf-amb-bank-3h-v1'));
  r=await rec([s(1,36000,'9663'),s(2,36000,'4824')],[b(1,36000,'633-7-xxx663')]);
  assert.deepEqual(pairs(r),[[1,1]],'Three visible suffix digits can identify the valid duplicate');assert.equal(r.exceptions.length,1);
  r=await rec([s(1,36000,'7969'),s(2,36000,'8778')],[b(1,36000),b(2,36000,'5034178778')]);
@@ -30,9 +30,9 @@ for(const code of copies){
  for(const altered of [{source_file_id:''},{rowNo:0}])assert.deepEqual(pairs(await rec([s(1,36000,'9470',altered),s(2,36000,'9692')],[b(1,36000,'99999470'),b(2,36000,'99999692')])),[[2,2]],'A source without physical identity stays under review while an independent proven pair can proceed');
  assert.equal((await rec([s(1,36000),s(1,36001)],[b(1,36000),b(2,36001)])).matched,0,'Duplicate physical rows cannot enter a batch');
  assert.equal((await rec(Array.from({length:13},(_,i)=>s(i+1,36000+i)),Array.from({length:13},(_,i)=>b(i+1,36000+i)))).matched,0,'Oversized ambiguous batches remain under review');
- for(const [direction,limit] of [['deposit',90],['withdraw',180]]){
+ for(const [direction,limit] of [['deposit',10800],['withdraw',10800]]){
   assert.equal((await rec([s(1,36000,'',{direction})],[b(1,36000+limit,'',{direction})])).matched,1);
-  assert.equal((await rec([s(1,36000,'',{direction})],[b(1,36001+limit,'',{direction})])).matched,0,'The existing bank window is not expanded');
+  assert.equal((await rec([s(1,36000,'',{direction})],[b(1,36001+limit,'',{direction})])).matched,0,'The three-hour bank window is inclusive and cannot be widened by rescue');
  }
  for(const change of [{date:'2026-12-18'},{account:'9999990002'},{direction:'withdraw'},{amount:101},{noTime:true},{company:'3XB'}])assert.equal((await rec([s(1,36000)],[b(1,36000,'',change)])).matched,0,'Company/date/account/direction/amount/time boundaries remain mandatory');
 }
