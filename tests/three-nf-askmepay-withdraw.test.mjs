@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {createRequire} from 'node:module';
 import {patchAmbWorkflow} from '../scripts/patch-3nf-amb.mjs';
+const require=createRequire(import.meta.url),view=require('../mc8-live-sheets.js'),schema=require('../mc8-sheet-schema.js');
 const paths=['n8n/audit-headless-worker.json','n8n/audit-round-worker.json','n8n/audit-account-recheck.json'];
 for(const p of [process.env.AMB_LIVE_AUTO,process.env.AMB_LIVE_MANUAL])if(p)paths.push(p);
 const copies=[null];
@@ -38,6 +40,18 @@ for(const code of copies){
  assert.throws(()=>parse('3NF_PM_ASKMEPAY_W.xlsx',[pmHeader,pm('')]),/orderId/,'never fall back to merchant/transaction_id/order_id');
  const unmatched=await rec(s.records,b.records.map(x=>({...x,providerOrderId:'OTHER-ORDER-ID'})));
  assert(unmatched.exceptions.every(e=>e.cause.includes('รหัสอ้างอิง')&&!e.cause.includes('เกินกรอบ')),'reason explains the actual failed condition');
+ const persisted=unmatched.exceptions.map((e,i)=>({id:'SYNTHETIC-'+i,company:e.company,account:e.account,direction:e.direction,status:e.status,ex_type:e.type,
+  bank_amount:e.bankAmount,system_amount:e.systemAmount,customer_details:e.customerDetails}));
+ const data={run:{business_date:'2026-12-17',summary:{match_evidence:matched.matchEvidence}},cases:persisted};
+ const saved=JSON.stringify(data),rows=view.rowsOf(data,'3NF'),sheet=view.tableView(rows,'3NF','2026-12-17',true,'all',schema);
+ const reasons=sheet.rows.map(r=>r[sheet.headers.indexOf('เหตุผลระบบ')]);
+ assert(reasons.every(r=>r.includes('orderId ↔ THPAY Order ID')));
+ assert(reasons.every(r=>!r.includes('payer_username')&&!r.includes('ยังไม่ได้รันประเมินใหม่')),'Saved order policy must not be described as merchant username matching or an old run');
+ assert(reasons.some(r=>r.includes('10800 วินาที')));
+ assert(persisted.every(e=>view.ambCaseExplanation(e)===e.customer_details.matchingCheck.message));
+ const exported=view.buildAuditExportSheets(rows,'3NF','2026-12-17',true,schema).find(s=>s.name.includes('ASKMEPAY')&&s.name.includes('ถอน'));
+ assert(exported.rows.every(r=>r[exported.headers.indexOf('เหตุผลระบบ')].includes('orderId ↔ THPAY Order ID')));
+ assert.equal(JSON.stringify(data),saved,'Web and Excel presentation never change saved matches or cases');
  const th=parse('3NF_PM_THPAY_W.xlsx',[pmHeader,pm()]);assert.equal((await rec(th.records,b.records)).matched,1,'old/new statement names share one provider identity');
 }
 console.log('PASS 3NF ASKMEPAY withdrawal: exact orderId, amount, Bangkok timestamp, SUCCESS-only, inclusive 3h, strict 1:1 ambiguity and all worker modules.');
