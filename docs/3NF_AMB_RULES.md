@@ -7,6 +7,8 @@ policies, stored runs, accepted results, closed cases and permissions are retain
 | --- | --- | --- | --- | --- | --- |
 | KBANK | Deposit | Company and unique company bank account | Bank amount / BO Amount | Effective date/time | Slip Date |
 | KBANK | Withdrawal | Company and unique company bank account | Bank amount / BO Amount | Effective date/time | Date |
+| SCB | Deposit | Company and unique company bank account | ลูกหนี้/เจ้าหนี้ / BO Amount | Statement date/time | Slip Date |
+| SCB | Withdrawal | Company and unique company bank account | ลูกหนี้/เจ้าหนี้ / BO Amount | Statement date/time | Date |
 | AUTOPEER | Deposit | Username / BO Username | Amount / BO Amount | Updated Date | Date |
 | AUTOPEER | Withdrawal | Username / BO Username | Base Amount / BO Amount | Updated Date | Date |
 | THPAY / ASKMEPAY | Deposit | payer_username / BO Username | amount / BO Amount | update_date | Date |
@@ -18,7 +20,7 @@ policies, stored runs, accepted results, closed cases and permissions are retain
   exact amount remain mandatory. Select reciprocal unique nearest candidates;
   equal-distance ties stay under review. Company, provider, direction and
   business-date boundaries remain unchanged.
-- KBANK retains the configured deposit/withdrawal windows (90/180 seconds).
+- KBANK and SCB retain the configured deposit/withdrawal windows (90/180 seconds).
   Bank candidates are evaluated as connected batches before reserving rows.
   In multi-candidate batches, explicit statement account tails are compared with
   the last four positions of BO account masks (at least three visible digits).
@@ -28,6 +30,7 @@ policies, stored runs, accepted results, closed cases and permissions are retain
   per side remain under review. PM keeps its reciprocal-nearest policy.
   Other companies retain their own rules. Generic rescue cannot widen the
   three-hour PM window. Historical results and closed cases are not rerun.
+- SCB uses its printed date/time and X1 (deposit) / X2 (withdrawal); XB adjustments remain excluded. The account number comes from the statement, never a different company or customer account. SCB support is installed only after the current all-company round finishes; deployment does not rerun or promote prior results.
 - Convert timestamps carrying an explicit zone to Bangkok once. Bank wall-clock
   timestamps remain unchanged. Retain original cells in evidence.
 - Restore one lost leading zero on nine-digit numeric phone member IDs only.
