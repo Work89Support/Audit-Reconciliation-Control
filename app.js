@@ -132,6 +132,7 @@ const AUDIT_COMPANY_GROUPS = Object.freeze([
   {id:"AMB",name:"เครือ AMB",status:"active",companies:["3NF"],rules:[
     "BO แยกไฟล์ฝากและถอน; STM ธนาคารและ PM แยกชีตตามทิศทาง",
     "KBANK ฝาก: เวลา/วันที่มีผล เทียบ Slip Date + Amount; ถอน: เทียบ Date + Amount",
+    "SCB ฝาก: เวลา เทียบ Slip Date; ถอน: เวลา เทียบ Date; ทั้งสองฝั่งใช้ลูกหนี้/เจ้าหนี้ เทียบ Amount ภายในบัญชีเดียวกัน",
     "AUTOPEER รับเฉพาะ SUCCESS: Username + Updated Date + Amount ฝาก / Base Amount ถอน เทียบ Username + Date + Amount ใน BO",
     "THPAY/ASKMEPAY ฝากรับเฉพาะ SUCCESS: payer_username + update_date + amount เทียบ Username + Date + Amount",
     "แปลงเวลาที่มีเขตเวลากำกับเป็นเวลาไทยเพียงครั้งเดียว; คู่กำกวมและข้อมูลไม่ครบคงไว้ตรวจ"

@@ -463,9 +463,9 @@ const Formats = (() => {
   };
   function resolveAmbAccounts(stm, bo) {
     return bo.map(row => {
-      if ((row.subco || row.company) !== '3NF' || row.isPmChannel || row.account !== 'KBANK') return row;
+      if ((row.subco || row.company) !== '3NF' || row.isPmChannel || !['KBANK','SCB'].includes(row.account)) return row;
       const accounts = [...new Set(stm.filter(s => (s.subco || s.company) === '3NF'
-        && !s.isPmChannel && (s.bank || s.channel) === 'KBANK'
+        && !s.isPmChannel && (s.bank || s.channel) === row.account
         && /^\d{6,20}$/.test(String(s.account || ''))).map(s => s.account))];
       // A bank label cannot select between two company accounts.
       return accounts.length === 1 ? {...row, account: accounts[0], accountResolution: 'unique-company-bank-statement'} : row;

@@ -1824,7 +1824,7 @@ const Engine = (() => {
         || s.sec<0 || s.sec>=86400 || b.sec<0 || b.sec>=86400) return false;
       if (s.isPmChannel && (!['AUTOPEER','ASKMEPAY'].includes(s.account)
         || !String(s.memberCode || '').trim() || s.memberCode !== b.memberCode)) return false;
-      if (!s.isPmChannel && (s.bank !== 'KBANK' || b.bank !== 'KBANK' || !/^\d{6,20}$/.test(s.account))) return false;
+      if (!s.isPmChannel && (!['KBANK','SCB'].includes(s.bank) || b.bank !== s.bank || !/^\d{6,20}$/.test(s.account))) return false;
       const limit=s.isPmChannel?10800:Number(s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit);
       return Number.isFinite(limit) && limit>=0 && timeDistance(s,b)<=limit;
     };
@@ -1833,7 +1833,7 @@ const Engine = (() => {
       const ordered=rows.map(row=>({row,dt:timeDistance(src,row)})).sort((a,b)=>a.dt-b.dt);
       return ordered.length && (ordered.length===1 || ordered[0].dt<ordered[1].dt) ? ordered[0].row : null;
     };
-    // 3NF KBANK: เลือกทั้งกลุ่มก่อนจองแถว ไม่ให้คู่ใกล้สุดรายแถวแย่งกัน
+    // 3NF KBANK/SCB: เลือกทั้งกลุ่มก่อนจองแถว ไม่ให้คู่ใกล้สุดรายแถวแย่งกัน
     // เลขท้ายบัญชีใช้ตัดคู่ขัดกันเฉพาะกลุ่มที่มีหลายตัวเลือก; คงกฎสองจุดเดิม
     // ในคู่เดี่ยว และรับเฉพาะ optimum ที่มีชุดเดียว ไม่เดาลำดับเมื่อเวลาเสมอกัน
     const ambBankTailState=(s,b)=>{
@@ -2676,7 +2676,7 @@ const Engine = (() => {
       matchEvidence: matched.map((m) => ({
         ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
           ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
-        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':m.ambBankBatch?'3nf-amb-bank-batch-v3':'3nf-amb-v1',
+        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':m.ambBankBatch?(m.s.bank==='SCB'?'3nf-amb-scb-batch-v1':'3nf-amb-bank-batch-v3'):'3nf-amb-v1',
           ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit),
           ...(m.ambBankBatch?{ambBankBatch:true,ambBankTailProof:m.ambBankTailProof,ambBankGroup:m.ambBankGroup}:{})} : {}),
         company: m.b.company || m.b.subco || null,
