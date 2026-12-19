@@ -25,10 +25,15 @@ export function patchAmbRuntime(code){
   const helpers=between(formats,'  // AMB exports phone-based member IDs','  const ROW = {');
   if(code.includes('  // AMB exports phone-based member IDs')){
     const existing=between(code,'  // AMB exports phone-based member IDs','  const ROW = {');
-    assert(existing===helpers||createHash('sha256').update(existing).digest('hex')==='36255071fcbbb648cfe52f8c9ca8c1269a47979399ff855ad8a3c4a62bf5626e','AMB format helpers drifted');
+    assert(existing===helpers||new Set(['36255071fcbbb648cfe52f8c9ca8c1269a47979399ff855ad8a3c4a62bf5626e','91222be62d5da44e1df5aec73b453c10171952859c510628941462844c741696']).has(createHash('sha256').update(existing).digest('hex')),'AMB format helpers drifted');
     code=code.replace(existing,helpers);
   }else code=install(code,'  const ROW = {',helpers+'  const ROW = {');
-  code=install(code,'  const ROW = {\n','  const ROW = {\n'+between(formats,'    bo_amb(','    bo_transaction_export('));
+  const ambBo=between(formats,'    bo_amb(','    bo_transaction_export(');
+  if(code.includes('    bo_amb(')){
+    const old=between(code,'    bo_amb(','    bo_transaction_export(');
+    assert(old===ambBo||createHash('sha256').update(old).digest('hex')==='64225df4dae44692bc043563cd784d0b06823253026dfb7227035ef84d42d757','AMB BO format drifted');
+    code=code.replace(old,ambBo);
+  }else code=install(code,'  const ROW = {\n','  const ROW = {\n'+ambBo);
   const provider='    pm_provider(f, r, i, company, drop, fileDir, meta) {';
   code=install(code,provider,provider+'\n'+formats.split(provider+'\n')[1].split('\n')[0]);
   code=install(code,'merge, xbInformationCategory };','merge, xbInformationCategory, resolveAmbAccounts, ambMissingBoDirections };');
@@ -43,7 +48,7 @@ export function patchAmbRuntime(code){
   const ambBlock=between(engine,ambStart,identity);
   if(code.includes(ambStart)){
     const existing=between(code,ambStart,identity);
-    const known=new Set(['e6c940923eef6812607867634919ceb92aa2329f16a9b66b2db8e80fca0d9ef6','edf043a529da881ea8b70ded33ca32f284afc20ca345f645046409d5d82b5e3f','30c4f15ba3e1e57db7fa65443c5d0b3417b99e2a245ee66a1bc4582b4d49d918']);
+    const known=new Set(['e6c940923eef6812607867634919ceb92aa2329f16a9b66b2db8e80fca0d9ef6','edf043a529da881ea8b70ded33ca32f284afc20ca345f645046409d5d82b5e3f','30c4f15ba3e1e57db7fa65443c5d0b3417b99e2a245ee66a1bc4582b4d49d918','57715bce9f0bcf0aa987d5831adf0df8851ba1c0765f9753e90a7ad82179193b']);
     assert(existing===ambBlock || known.has(createHash('sha256').update(existing).digest('hex')),'AMB matching policy drifted');
     code=code.replace(existing,ambBlock);
   }else code=install(code,identity,ambBlock+identity);
@@ -63,9 +68,19 @@ export function patchAmbRuntime(code){
   if(code.includes(v2Evidence))code=code.replace(v2Evidence,ambEvidence);
   const v3Evidence="        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':m.ambBankBatch?'3nf-amb-bank-batch-v3':'3nf-amb-v1',\n          ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit),\n          ...(m.ambBankBatch?{ambBankBatch:true,ambBankTailProof:m.ambBankTailProof,ambBankGroup:m.ambBankGroup}:{})} : {}),\n";
   if(code.includes(v3Evidence))code=code.replace(v3Evidence,ambEvidence);
+  if(code.includes('        ...(m.ambMatch ? {ambMatched:true,ambPolicy:')&&!code.includes(ambEvidence)){
+    const old=between(code,'        ...(m.ambMatch ? {ambMatched:true,ambPolicy:', '        company: m.b.company');
+    assert(createHash('sha256').update(old).digest('hex')==='1634c39b70a8e7f2d5ae964228b7e8ec772ae28b7a78a4ebbfbfe39cbd2e29a3','AMB evidence drifted');
+    code=code.replace(old,ambEvidence);
+  }
   code=install(code,evidence,evidence+'\n'+ambEvidence.trimEnd());
   const exception='    function mkException(type, s, b, dt) {';
-  code=install(code,exception,between(engine,'    function ambPmReviewCheck(s,b){',exception)+exception);
+  const review=between(engine,'    function ambPmReviewCheck(s,b){',exception);
+  if(code.includes('    function ambPmReviewCheck(s,b){')){
+    const old=between(code,'    function ambPmReviewCheck(s,b){',exception);
+    assert(old===review||createHash('sha256').update(old).digest('hex')==='9a2af823630c30b1ca908ee201dc5c95ed1176713e6611f3f27ae4358ec4d16e','AMB review reasons drifted');
+    code=code.replace(old,review);
+  }else code=install(code,exception,review+exception);
   code=install(code,'? catpayReviewCheck(s, b) : null;','? ambPmReviewCheck(s,b) || catpayReviewCheck(s, b) : null;');
   code=install(code,'bo: { account: m.b.custAccount','bo: { ...(auditCompanyOf(m.b)===\'3NF\'?{bank:m.b.boIdentityRaw||m.b.bank||\'\'}:{}), account: m.b.custAccount');
   code=install(code,'bo: b ? { user: b.memberCode','bo: b ? { ...(auditCompanyOf(b)===\'3NF\'?{bank:b.boIdentityRaw||b.bank||\'\'}:{}), user: b.memberCode');

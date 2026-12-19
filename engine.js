@@ -1815,6 +1815,8 @@ const Engine = (() => {
     // AMB has its own two/three-point policy. Reserve only reciprocal nearest
     // candidates in the configured window; generic rescue may never weaken it.
     const isAmb = r => auditCompanyOf(r) === '3NF';
+    const ambOrderWithdraw = r => isAmb(r) && r.isPmChannel && r.account === 'ASKMEPAY' && r.direction === 'withdraw';
+    const ambPmIdentity = r => String(ambOrderWithdraw(r)?r.providerOrderId||'':r.memberCode||'').trim();
     const ambCandidate = (s,b) => {
       if (!isAmb(s) || !isAmb(b) || s.date !== b.date || !isIsoDate(s.date)
         || s.account !== b.account || s.direction !== b.direction
@@ -1823,7 +1825,7 @@ const Engine = (() => {
         || !Number.isFinite(s.sec) || !Number.isFinite(b.sec)
         || s.sec<0 || s.sec>=86400 || b.sec<0 || b.sec>=86400) return false;
       if (s.isPmChannel && (!['AUTOPEER','ASKMEPAY'].includes(s.account)
-        || !String(s.memberCode || '').trim() || s.memberCode !== b.memberCode)) return false;
+        || !ambPmIdentity(s) || ambPmIdentity(s) !== ambPmIdentity(b))) return false;
       if (!s.isPmChannel && (!['KBANK','SCB'].includes(s.bank) || b.bank !== s.bank || !/^\d{6,20}$/.test(s.account))) return false;
       const limit=s.isPmChannel?10800:Number(s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit);
       return Number.isFinite(limit) && limit>=0 && timeDistance(s,b)<=limit;
@@ -1896,8 +1898,11 @@ const Engine = (() => {
       }
     }
     for (const s of stmRecords.filter(r=>isAmb(r)&&r.isPmChannel)) {
-      const b=nearest(boRecords.filter(b=>ambCandidate(s,b)),s);
-      if (!b || nearest(stmRecords.filter(other=>ambCandidate(other,b)),b)!==s) continue;
+      const candidates=boRecords.filter(b=>ambCandidate(s,b));
+      const b=nearest(candidates,s);
+      const statements=b?stmRecords.filter(other=>ambCandidate(other,b)):[];
+      if (!b || nearest(statements,b)!==s) continue;
+      if (ambOrderWithdraw(s) && (candidates.length!==1 || statements.length!==1)) continue;
       const index=boRecords.indexOf(b);
       if (boUsed[index]) continue;
       boUsed[index]=1;ambMatched.add(s);
@@ -2676,7 +2681,8 @@ const Engine = (() => {
       matchEvidence: matched.map((m) => ({
         ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
           ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
-        ...(m.ambMatch ? {ambMatched:true,ambPolicy:m.s.isPmChannel?'3nf-amb-pm-3h-v2':m.ambBankBatch?(m.s.bank==='SCB'?'3nf-amb-scb-batch-v1':'3nf-amb-bank-batch-v3'):'3nf-amb-v1',
+        ...(m.ambMatch ? {ambMatched:true,ambPolicy:ambOrderWithdraw(m.s)?'3nf-amb-askmepay-withdraw-v1':m.s.isPmChannel?'3nf-amb-pm-3h-v2':m.ambBankBatch?(m.s.bank==='SCB'?'3nf-amb-scb-batch-v1':'3nf-amb-bank-batch-v3'):'3nf-amb-v1',
+          ...(ambOrderWithdraw(m.s)?{ambIdentityField:'orderId / THPAY Order ID',ambOrderId:m.s.providerOrderId}:{}),
           ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit),
           ...(m.ambBankBatch?{ambBankBatch:true,ambBankTailProof:m.ambBankTailProof,ambBankGroup:m.ambBankGroup}:{})} : {}),
         company: m.b.company || m.b.subco || null,
@@ -2750,23 +2756,24 @@ const Engine = (() => {
     function ambPmReviewCheck(s,b){
       const src=s||b;
       if(!isAmb(src)||!src.isPmChannel||!['AUTOPEER','ASKMEPAY'].includes(src.account))return null;
-      const toleranceSec=10800,identityField=src.account==='ASKMEPAY'?'payer_username / Username':'Username';
-      const result=(code,message,differenceSec=null)=>({policy:'3nf-amb-pm-3h-v2',code,toleranceSec,differenceSec,
+      const orderWithdraw=ambOrderWithdraw(src),label=orderWithdraw?'รหัสอ้างอิง':'ยูส';
+      const toleranceSec=10800,identityField=orderWithdraw?'orderId / THPAY Order ID':src.account==='ASKMEPAY'?'payer_username / Username':'Username';
+      const result=(code,message,differenceSec=null)=>({policy:orderWithdraw?'3nf-amb-askmepay-withdraw-v1':'3nf-amb-pm-3h-v2',code,toleranceSec,differenceSec,identityField,
         message:`3NF PM ${src.account}: ${message}`});
       const peers=(s?boRecords:stmRecords).filter(r=>isAmb(r)&&r.isPmChannel&&r.account===src.account&&r.direction===src.direction);
-      if(!String(src.memberCode||'').trim())return result('identity_missing',`ไม่มี ${identityField} สำหรับตรวจคู่`);
-      const identified=peers.filter(r=>r.memberCode===src.memberCode);
-      if(!identified.length)return result('identity_not_found',`ยังไม่พบยูสตรงกันในฝั่ง ${s?'BO':'PM'}`);
+      if(!ambPmIdentity(src))return result('identity_missing',`ไม่มี ${identityField} สำหรับตรวจคู่`);
+      const identified=peers.filter(r=>ambPmIdentity(r)===ambPmIdentity(src));
+      if(!identified.length)return result('identity_not_found',`ยังไม่พบ${label}ตรงกันในฝั่ง ${s?'BO':'PM'}`);
       const dated=identified.filter(r=>r.date===src.date);
-      if(!dated.length)return result('date_mismatch','พบยูสตรงกัน แต่วันที่ไม่ตรง');
+      if(!dated.length)return result('date_mismatch',`พบ${label}ตรงกัน แต่วันที่ไม่ตรง`);
       const amounts=dated.filter(r=>r.amount===src.amount);
-      if(!amounts.length)return result('amount_mismatch','พบยูสตรงกัน แต่ยอดไม่ตรง');
+      if(!amounts.length)return result('amount_mismatch',`พบ${label}ตรงกัน แต่ยอดไม่ตรง`);
       const timed=amounts.filter(r=>!src.noTime&&!r.noTime&&Number.isFinite(src.sec)&&Number.isFinite(r.sec)
         &&src.sec>=0&&src.sec<86400&&r.sec>=0&&r.sec<86400);
       if(!timed.length)return result('time_missing','เวลาไม่ครบสองฝั่ง ยังตรวจกรอบ 3 ชั่วโมงไม่ได้');
       const differenceSec=Math.min(...timed.map(r=>timeDistance(src,r)));
-      if(differenceSec>toleranceSec)return result('time_window_exceeded',`ยูสและยอดตรง แต่เวลาต่าง ${differenceSec} วินาที เกินกรอบ 3 ชั่วโมง (10800 วินาที)`,differenceSec);
-      return result('ambiguous_or_reserved','ยูสและยอดตรงในกรอบ 3 ชั่วโมง (10800 วินาที) แต่ยังยืนยันคู่ใกล้สุดแบบ 1:1 ไม่ได้ คงไว้ตรวจคู่ซ้ำ/กำกวม',differenceSec);
+      if(differenceSec>toleranceSec)return result('time_window_exceeded',`${label}และยอดตรง แต่เวลาต่าง ${differenceSec} วินาที เกินกรอบ 3 ชั่วโมง (10800 วินาที)`,differenceSec);
+      return result('ambiguous_or_reserved',`${label}และยอดตรงในกรอบ 3 ชั่วโมง (10800 วินาที) แต่ยังยืนยันคู่แบบ 1:1 ไม่ได้ คงไว้ตรวจคู่ซ้ำ/กำกวม`,differenceSec);
     }
     function mkException(type, s, b, dt) {
       const src = s || b;
