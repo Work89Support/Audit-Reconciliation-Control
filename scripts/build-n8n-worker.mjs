@@ -4,11 +4,12 @@ import path from "node:path";
 import {receiptExpression} from './patch-parse-receipt-worker.mjs';
 import {bayOwnerConfiguration} from './bay-owner-config.mjs';
 import {claimBody,failureWorkflow} from './patch-worker-failure-recovery.mjs';
+import {kbankPdfCoverageGuard} from './kbank-pdf-coverage.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (name) => readFile(path.join(root, name), "utf8");
-const WORKER_VERSION = "1.9.115-3nf-scb-bank";
-const PARSER_VERSION = "1.9.115-3nf-scb-bank";
+const WORKER_VERSION = "1.9.116-kbank-askmepay";
+const PARSER_VERSION = "1.9.116-kbank-askmepay";
 const [formats, rules, registry, engine, pdfOriginal, tmnVisualReview, reviewedPdfRecovery] = await Promise.all([
   read("formats.js"),
   read("rules.js"),
@@ -216,6 +217,7 @@ if(!parseError&&usableRows===0&&!acceptedEmptyPm&&!acceptedEmptyStructuredPm&&!a
     : 'อ่านหัวตารางได้ แต่ไม่พบรายการที่นำไปกระทบยอดได้';
 }
 if(!parseError&&(ext==='pdf'||ext==='docx')&&norm.quality&&!norm.quality.complete) parseError='Statement อ่านได้บางส่วน: มี '+norm.quality.unreadRows.length+' บรรทัดที่อ่านไม่ได้ และ '+norm.quality.invalidRows.length+' รายการที่ต้องยืนยัน (ยังไม่นำไปกระทบยอด)';
+${kbankPdfCoverageGuard}
 // TMN statements arrive as Word files containing many screenshots. Google
 // Drive OCR can occasionally return only a subset without failing the entire
 // n8n node. Never let that partial attempt replace a prior accepted parse.
@@ -549,7 +551,7 @@ try {
     readable=!!result.header.bank && !!result.header.account && result.quality.complete && (result.quality.parsedRows>0 || explicitEmpty);
   }
 } catch(error) { diagnostics={error:String(error.message||error)}; }
-return [{json:{text,pdf_readable:readable,native_quality:diagnostics,numpages:source.numpages||null},pairedItem:{item:0}}];`;
+return [{json:{text,pdf_readable:readable,native_quality:diagnostics,native_source_file_id:meta.file.id,numpages:source.numpages||null},pairedItem:{item:0}}];`;
 
 const nodes = [
   { parameters: { inputSource: "passthrough" }, id: "a19bc85c-c123-4897-a385-c2a65bac7a15", name: "รับงานจากรอบตรวจ", type: "n8n-nodes-base.executeWorkflowTrigger", typeVersion: 1.1, position: [-1040, 400] },

@@ -238,7 +238,8 @@ const PdfStm = (() => {
         if (amts.length < 2) return;
         const amount = numOf(amts[amts.length - 2].s);
         const balance = numOf(amts[amts.length - 1].s);
-        const kind = (t.match(/(รับโอนเงิน|รับโอนจาก|เงินโอนเข้า|โอนเงิน|โอนไป|ฝากเงิน|ถอนเงิน|หักบัญชี|ดอกเบี้ย|ค่าธรรมเนียม)/) || [])[1] || "";
+        const kind = /รับดอกเบี้ยเงินฝาก/.test(t) ? 'รับดอกเบี้ยเงินฝาก'
+          : (t.match(/(รับโอนเงิน|รับโอนจาก|เงินโอนเข้า|โอนเงิน|โอนไป|ฝากเงิน|ถอนเงิน|หักบัญชี|ดอกเบี้ย|ค่าธรรมเนียม)/) || [])[1] || "";
         const chIdx = l.items.findIndex((i) => i === amts[amts.length - 1]);
         const tail = l.items.slice(chIdx + 1).map((i) => i.s).join(" ").trim();
         rows.push({
@@ -816,6 +817,7 @@ const PdfStm = (() => {
       const scbCode = String(r.code || "").toUpperCase();
       let dir = bank === "SCB" ? ({ X1: "deposit", X2: "withdraw", XB: "adjustment" }[scbCode] || null) : null;
       if (bank === "BAY" && r.bayColumns) dir = r.direction;
+      if ((bank === 'KBANK' || bank === 'LBK') && r.code === 'รับดอกเบี้ยเงินฝาก') dir = 'deposit';
       // A BBL balance error must not silently flip a printed FR/TO direction.
       // Preserve the explicit direction so the continuity gate can reject it.
       if (bank === 'BBL') {
@@ -979,6 +981,13 @@ const PdfStm = (() => {
         // The first money is the running balance only when it appears before
         // the transaction type and the second money appears after it.
         const prefix = line.match(/^(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\s+(\d{1,2}:\d{2})\s+/);
+        // PDFium emits the interest channel before the balance and the credit
+        // type/amount last. "หักบัญชี" is part of that channel, not a debit.
+        // Restore only the explicit interest row with exactly two money cells.
+        const interest = line.match(/^(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\s+(\d{1,2}:\d{2})\s+(โอนเข้า\/หักบัญชีอัตโนมัติ)\s*(-?[\d,]+\.\d{2})\s+(.*?)รับดอกเบี้ยเงินฝาก\s+(-?[\d,]+\.\d{2})\s*$/);
+        if (interest && (line.match(/-?[\d,]+\.\d{2}(?!\d)/g) || []).length === 2) {
+          line = [interest[1], interest[2], 'รับดอกเบี้ยเงินฝาก', interest[6], interest[4], interest[3], interest[5].trim()].filter(Boolean).join(' ');
+        }
         const monies = [...line.matchAll(/-?[\d,]+\.\d{2}(?!\d)/g)];
         const kindToken = line.match(/(รับโอนเงิน|รับโอนจาก|เงินโอนเข้า|โอนเงิน|โอนไป|ฝากเงิน|ถอนเงิน|หักบัญชี|ดอกเบี้ย|ค่าธรรมเนียม)/);
         if (prefix && monies.length === 2 && kindToken
@@ -1295,7 +1304,9 @@ const PdfStm = (() => {
       // placeholder/noTime value is retained as evidence but must never pass
       // the quality gate or enter automatic matching/case creation.
       const ktbTimeMissing = head.bank === "KTB" && r.noTime === true;
-      const invalid = !r.date || r.sec === null || !Number.isFinite(r.amount) || !r.direction || ktbTimeMissing || !!r.bayError;
+      const kbankInterestAmbiguous = ['KBANK','LBK'].includes(head.bank) && /รับดอกเบี้ยเงินฝาก/.test(r.raw || '')
+        && (String(r.raw).match(/-?[\d,]+\.\d{2}(?!\d)/g) || []).length !== 2;
+      const invalid = !r.date || r.sec === null || !Number.isFinite(r.amount) || !r.direction || ktbTimeMissing || kbankInterestAmbiguous || !!r.bayError;
       const olderPrintedDate = businessDate && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
         && /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') && r.date < businessDate;
       if (invalid && head.bank === 'BBL' && olderPrintedDate

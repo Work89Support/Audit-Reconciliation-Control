@@ -12,6 +12,7 @@ policies, stored runs, accepted results, closed cases and permissions are retain
 | AUTOPEER | Deposit | Username / BO Username | Amount / BO Amount | Updated Date | Date |
 | AUTOPEER | Withdrawal | Username / BO Username | Base Amount / BO Amount | Updated Date | Date |
 | THPAY / ASKMEPAY | Deposit | payer_username / BO Username | amount / BO Amount | update_date | Date |
+| THPAY / ASKMEPAY | Withdrawal | orderId / BO THPAY Order ID | amount / BO Amount | update_date | Date |
 
 - PM accepts only SUCCESS. PARTIAL, SUCCESSED, PENDING, CANCEL and TIMEOUT do
   not enter reconciliation. Unsupported providers/directions fail closed.
@@ -41,6 +42,17 @@ policies, stored runs, accepted results, closed cases and permissions are retain
   Resolve a bank label only when the same company's STM identifies one account.
   Never borrow an account from another company with a similar holder name.
 - THPAY and `( 0 ) ASKMEPAY` share ASKMEPAY identity. Preserve original BO labels.
+- ASKMEPAY withdrawal was approved 19 December 2026. Its `username` is a
+  merchant identity and must never be substituted for the customer or order ID.
+  Read the exact `orderId` column (not `order_id` or `transaction_id`), exact
+  amount excluding fees, SUCCESS status, and an inclusive three-hour window.
+  Require exactly one eligible source row on each side. Duplicate candidates
+  remain under review even when one timestamp is nearer. Preserve BO's member
+  name/user for display and the order ID separately in match evidence.
+- KBANK native PDF interest credits retain their printed amount, balance and
+  deposit direction even when the debit-channel text is emitted first.
+  Both workers compare OCR row coverage with the same physical native PDF;
+  a smaller partial extraction must never be accepted as a complete statement.
 - BONUS/CASHBACK/ADDCREDIT/AFF/CANCEL rows remain supporting evidence; they do not
   become cash transactions or cases. Unknown financial BO accounts remain visible
   waiting for their own statements.

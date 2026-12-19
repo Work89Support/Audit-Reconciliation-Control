@@ -483,19 +483,20 @@ const Formats = (() => {
     const status = valExact(f, r, 'Status').trim().toUpperCase();
     if (status !== 'SUCCESS') return drop('รายการไม่สำเร็จ (PM: ' + (status || '-') + ') — 3NF รับเฉพาะ SUCCESS'), null;
     const provider = meta?.provider;
-    if (!['AUTOPEER', 'ASKMEPAY'].includes(provider) || !fileDir
-      || provider === 'ASKMEPAY' && fileDir !== 'deposit') throw new Error('3NF: Provider/ทิศทางยังไม่เปิดใช้');
+    if (!['AUTOPEER', 'ASKMEPAY'].includes(provider) || !['deposit','withdraw'].includes(fileDir)) throw new Error('3NF: Provider/ทิศทางยังไม่เปิดใช้');
+    const orderWithdraw = provider === 'ASKMEPAY' && fileDir === 'withdraw';
     const amountColumn = provider === 'AUTOPEER' && fileDir === 'withdraw' ? 'Base Amount' : 'Amount';
     const timeColumn = provider === 'AUTOPEER' ? 'Updated Date' : 'update_date';
-    const userColumn = provider === 'AUTOPEER' ? 'Username' : 'payer_username';
+    const userColumn = orderWithdraw ? 'orderId' : provider === 'AUTOPEER' ? 'Username' : 'payer_username';
     const t = stamp(valExact(f, r, timeColumn)), amount = num(valExact(f, r, amountColumn));
-    const memberCode = ambUser(valExact(f, r, userColumn));
-    if (!t?.hasTime || !(amount > 0) || !memberCode) throw new Error(`3NF PM แถว ${i+1}: ต้องมี ${userColumn}, ${amountColumn}, ${timeColumn} ที่ถูกต้อง`);
+    const identity = orderWithdraw ? valExact(f, r, userColumn) : ambUser(valExact(f, r, userColumn));
+    if (!t?.hasTime || !(amount > 0) || !identity) throw new Error(`3NF PM แถว ${i+1}: ต้องมี ${userColumn}, ${amountColumn}, ${timeColumn} ที่ถูกต้อง`);
     return {rowNo:i+1,source:'stm',formatCode:'pm_provider',company:'3NF',subco:'3NF',
       account:provider,channel:provider,isPmChannel:true,bank:'',direction:fileDir,
-      date:t.date,sec:t.sec,amount:Math.round(amount*100)/100,memberCode,
+      date:t.date,sec:t.sec,amount:Math.round(amount*100)/100,memberCode:orderWithdraw?'':identity,
+      ...(orderWithdraw?{providerOrderId:identity}:{}),
       status:'success',timeColumn,amountColumn,memberColumn:userColumn,minutePrecision:!t.secPrecision,
-      ref:valExact(f,r,provider==='AUTOPEER'?'Ref':'order_id'),raw:r.join(' | ')};
+      ref:orderWithdraw?identity:valExact(f,r,provider==='AUTOPEER'?'Ref':'order_id'),raw:r.join(' | ')};
   }
   const ROW = {
     bo_amb(f, r, i, company, drop, fileDir) {
@@ -514,6 +515,7 @@ const Formats = (() => {
       if (!label || !(amount>0) || !boT?.hasTime || !t?.hasTime) throw new Error(`3NF BO แถว ${i+1}: Bank, Amount หรือ ${timeColumn} ไม่ครบ`);
       return {rowNo:i+1,source:'bo',formatCode:'bo_amb',company,subco:company,
         account:channel,channel,bank:isPmChannel?'':channel,isPmChannel,direction:fileDir,
+        ...(channel==='ASKMEPAY'&&fileDir==='withdraw'?{providerOrderId:valExact(f,r,'THPAY Order ID'),ref:valExact(f,r,'THPAY Order ID')}:{}),
         date:t.date,sec:t.sec,boDate:boT.date,boSec:boT.sec,bankDate:t.date,bankSec:t.sec,
         timeColumn,matchTimeColumn:timeColumn,amountColumn:'Amount',amount:Math.round(amount*100)/100,
         memberCode:ambUser(valExact(f,r,'Username')),custAccount:valExact(f,r,'Bank Account'),
