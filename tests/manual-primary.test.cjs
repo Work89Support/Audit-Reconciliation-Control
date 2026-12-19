@@ -7,6 +7,8 @@ assert.match(primary.annotationNotice({review_annotation_count:2}),/คำเต
 assert.match(primary.annotationNotice({review_annotation_count:2}),/หลายคู่ยังถูกบล็อก/);
 assert.equal(primary.annotationNotice({review_annotation_count:'<script>'}),'');
 assert.equal(primary.annotationNotice({review_annotation_count:0}),'');
+assert.match(primary.annotationNotice({threshold_annotation_count:1}),/คำเตือนยอดสูง 1 รายการ/);
+assert.match(primary.countBreakdown({raw_exception_count:56,bo_timing_annotation_count:0,threshold_annotation_count:1,actionable_exception_count:55,waiting_bo_count:0,after:{exception_count:55}}),/ชุดเคส 55/);
 const sql=fs.readFileSync('supabase/20261013_manual_primary_result.sql','utf8');assert.doesNotMatch(sql,/update public\.(recon_runs|exceptions|daily_recon_jobs)|insert into public\.exceptions/i);assert.match(sql,/source_amounts_changed',0/);
 assert.equal(primary.formatTime('2026-10-13T06:42:43.011756+00:00'),'13 ต.ค. 2026 เวลา 13:42 น. (เวลาไทย)');
 assert.equal(primary.formatTime('2026-10-12T18:05:00Z'),'13 ต.ค. 2026 เวลา 01:05 น. (เวลาไทย)');
