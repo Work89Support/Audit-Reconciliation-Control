@@ -1827,7 +1827,7 @@ const Engine = (() => {
       if (s.isPmChannel && (!['AUTOPEER','ASKMEPAY'].includes(s.account)
         || !ambPmIdentity(s) || ambPmIdentity(s) !== ambPmIdentity(b))) return false;
       if (!s.isPmChannel && (!['KBANK','SCB'].includes(s.bank) || b.bank !== s.bank || !/^\d{6,20}$/.test(s.account))) return false;
-      const limit=s.isPmChannel?10800:Number(s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit);
+      const limit=10800; // Approved 3NF PM and KBANK/SCB window; other companies keep their own settings.
       return Number.isFinite(limit) && limit>=0 && timeDistance(s,b)<=limit;
     };
     const ambMatched=new Set();
@@ -2681,9 +2681,9 @@ const Engine = (() => {
       matchEvidence: matched.map((m) => ({
         ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
           ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
-        ...(m.ambMatch ? {ambMatched:true,ambPolicy:ambOrderWithdraw(m.s)?'3nf-amb-askmepay-withdraw-v1':m.s.isPmChannel?'3nf-amb-pm-3h-v2':m.ambBankBatch?(m.s.bank==='SCB'?'3nf-amb-scb-batch-v1':'3nf-amb-bank-batch-v3'):'3nf-amb-v1',
+        ...(m.ambMatch ? {ambMatched:true,ambPolicy:ambOrderWithdraw(m.s)?'3nf-amb-askmepay-withdraw-v1':m.s.isPmChannel?'3nf-amb-pm-3h-v2':'3nf-amb-bank-3h-v1',
           ...(ambOrderWithdraw(m.s)?{ambIdentityField:'orderId / THPAY Order ID',ambOrderId:m.s.providerOrderId}:{}),
-          ambTimeToleranceSec:m.s.isPmChannel?10800:Number(m.s.direction==='withdraw'?settings.toleranceWithdraw:settings.toleranceDeposit),
+          ambTimeToleranceSec:10800,
           ...(m.ambBankBatch?{ambBankBatch:true,ambBankTailProof:m.ambBankTailProof,ambBankGroup:m.ambBankGroup}:{})} : {}),
         company: m.b.company || m.b.subco || null,
         account: m.b.account,
@@ -2755,15 +2755,17 @@ const Engine = (() => {
 
     function ambPmReviewCheck(s,b){
       const src=s||b;
-      if(!isAmb(src)||!src.isPmChannel||!['AUTOPEER','ASKMEPAY'].includes(src.account))return null;
-      const orderWithdraw=ambOrderWithdraw(src),label=orderWithdraw?'รหัสอ้างอิง':'ยูส';
-      const toleranceSec=10800,identityField=orderWithdraw?'orderId / THPAY Order ID':src.account==='ASKMEPAY'?'payer_username / Username':'Username';
-      const result=(code,message,differenceSec=null)=>({policy:orderWithdraw?'3nf-amb-askmepay-withdraw-v1':'3nf-amb-pm-3h-v2',code,toleranceSec,differenceSec,identityField,
-        message:`3NF PM ${src.account}: ${message}`});
-      const peers=(s?boRecords:stmRecords).filter(r=>isAmb(r)&&r.isPmChannel&&r.account===src.account&&r.direction===src.direction);
-      if(!ambPmIdentity(src))return result('identity_missing',`ไม่มี ${identityField} สำหรับตรวจคู่`);
-      const identified=peers.filter(r=>ambPmIdentity(r)===ambPmIdentity(src));
-      if(!identified.length)return result('identity_not_found',`ยังไม่พบ${label}ตรงกันในฝั่ง ${s?'BO':'PM'}`);
+      if(!isAmb(src))return null;
+      const bank=!src.isPmChannel&&['KBANK','SCB'].includes(src.bank);
+      if(!bank&&(!src.isPmChannel||!['AUTOPEER','ASKMEPAY'].includes(src.account)))return null;
+      const orderWithdraw=ambOrderWithdraw(src),label=bank?'บัญชีธนาคารบริษัทและประเภท':orderWithdraw?'รหัสอ้างอิง':'ยูส';
+      const toleranceSec=10800,identityField=bank?'บัญชีธนาคารบริษัท + ฝาก/ถอน':orderWithdraw?'orderId / THPAY Order ID':src.account==='ASKMEPAY'?'payer_username / Username':'Username';
+      const result=(code,message,differenceSec=null)=>({policy:bank?'3nf-amb-bank-3h-v1':orderWithdraw?'3nf-amb-askmepay-withdraw-v1':'3nf-amb-pm-3h-v2',code,toleranceSec,differenceSec,identityField,
+        message:`3NF ${bank?src.bank:'PM '+src.account}: ${message} · กรอบ 3 ชั่วโมง (10800 วินาที)`});
+      const peers=(s?boRecords:stmRecords).filter(r=>isAmb(r)&&!!r.isPmChannel===!!src.isPmChannel&&r.account===src.account&&r.direction===src.direction&&(!bank||r.bank===src.bank));
+      if(!bank&&!ambPmIdentity(src))return result('identity_missing',`ไม่มี ${identityField} สำหรับตรวจคู่`);
+      const identified=bank?peers:peers.filter(r=>ambPmIdentity(r)===ambPmIdentity(src));
+      if(!identified.length)return result('identity_not_found',`ยังไม่พบ${label}ตรงกันในฝั่ง ${s?'BO':bank?'STM':'PM'}`);
       const dated=identified.filter(r=>r.date===src.date);
       if(!dated.length)return result('date_mismatch',`พบ${label}ตรงกัน แต่วันที่ไม่ตรง`);
       const amounts=dated.filter(r=>r.amount===src.amount);

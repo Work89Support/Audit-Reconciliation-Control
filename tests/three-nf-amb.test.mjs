@@ -81,12 +81,12 @@ for(const code of copies){
  assert.equal(bank[0].sec,13*3600);assert.equal(bank[0].matchTimeColumn,'Slip Date');
  const sb={company:'3NF',account:'9999990001',bank:'KBANK',date:'2026-12-17',sec:13*3600,amount:100,direction:'deposit',source:'stm',rowNo:1};
  assert.equal((await rec([sb],bank)).matched,1);
- assert.equal((await rec([sb],bank.map(r=>({...r,sec:sb.sec+90})))).matched,1);
- assert.equal((await rec([sb],bank.map(r=>({...r,sec:sb.sec+91})))).matched,0,'KBANK deposit retains 90 seconds');
+ assert.equal((await rec([sb],bank.map(r=>({...r,sec:sb.sec+10800})))).matched,1);
+ assert.equal((await rec([sb],bank.map(r=>({...r,sec:sb.sec+10801})))).matched,0,'KBANK deposit uses the approved three-hour window');
  assert.equal(F.resolveAmbAccounts([sb,{...sb,account:'9999990002'}],bank)[0].account,'KBANK','Ambiguous bank labels never choose an account');
  const kw=parse('3NF_BO_W.xlsx',[boHeaders,bo('( 1 ) KPLUS_ADB')]);assert.equal(kw.records[0].bank,'KBANK');assert.equal(kw.records[0].timeColumn,'Date');
- assert.equal((await rec([{...sb,direction:'withdraw'}],kw.records.map(r=>({...r,sec:sb.sec+180})))).matched,1);
- assert.equal((await rec([{...sb,direction:'withdraw'}],kw.records.map(r=>({...r,sec:sb.sec+181})))).matched,0,'KBANK withdrawal retains 180 seconds');
+ assert.equal((await rec([{...sb,direction:'withdraw'}],kw.records.map(r=>({...r,sec:sb.sec+10800})))).matched,1);
+ assert.equal((await rec([{...sb,direction:'withdraw'}],kw.records.map(r=>({...r,sec:sb.sec+10801})))).matched,0,'KBANK withdrawal uses the approved three-hour window');
  const wrongAmount=await rec(wit.records,back.records.map(r=>({...r,amount:101})));
  assert(wrongAmount.exceptions.every(e=>e.customerDetails.matchingCheck.code==='amount_mismatch'));
  const info=parse('3NF_BO_D.xlsx',[boHeaders,bo('( 0 ) BONUS')]);assert.equal(info.records.length,0);assert.equal(info.aux.length,1);

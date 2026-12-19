@@ -31,7 +31,7 @@ export function patchAmbRuntime(code){
   const ambBo=between(formats,'    bo_amb(','    bo_transaction_export(');
   if(code.includes('    bo_amb(')){
     const old=between(code,'    bo_amb(','    bo_transaction_export(');
-    assert(old===ambBo||createHash('sha256').update(old).digest('hex')==='64225df4dae44692bc043563cd784d0b06823253026dfb7227035ef84d42d757','AMB BO format drifted');
+    assert(old===ambBo||new Set(['64225df4dae44692bc043563cd784d0b06823253026dfb7227035ef84d42d757','c0c90303f1022dd7f1950e8e54f4cca7b7a593337e4baf986ca64c1c0c994c8a']).has(createHash('sha256').update(old).digest('hex')),'AMB BO format drifted');
     code=code.replace(old,ambBo);
   }else code=install(code,'  const ROW = {\n','  const ROW = {\n'+ambBo);
   const provider='    pm_provider(f, r, i, company, drop, fileDir, meta) {';
@@ -48,7 +48,7 @@ export function patchAmbRuntime(code){
   const ambBlock=between(engine,ambStart,identity);
   if(code.includes(ambStart)){
     const existing=between(code,ambStart,identity);
-    const known=new Set(['e6c940923eef6812607867634919ceb92aa2329f16a9b66b2db8e80fca0d9ef6','edf043a529da881ea8b70ded33ca32f284afc20ca345f645046409d5d82b5e3f','30c4f15ba3e1e57db7fa65443c5d0b3417b99e2a245ee66a1bc4582b4d49d918','57715bce9f0bcf0aa987d5831adf0df8851ba1c0765f9753e90a7ad82179193b']);
+    const known=new Set(['e6c940923eef6812607867634919ceb92aa2329f16a9b66b2db8e80fca0d9ef6','edf043a529da881ea8b70ded33ca32f284afc20ca345f645046409d5d82b5e3f','30c4f15ba3e1e57db7fa65443c5d0b3417b99e2a245ee66a1bc4582b4d49d918','57715bce9f0bcf0aa987d5831adf0df8851ba1c0765f9753e90a7ad82179193b','30c6c94f9aa84a18d27f7f7d98bc0dc7e70ce18ccdb1b405697903b20eb82760']);
     assert(existing===ambBlock || known.has(createHash('sha256').update(existing).digest('hex')),'AMB matching policy drifted');
     code=code.replace(existing,ambBlock);
   }else code=install(code,identity,ambBlock+identity);
@@ -70,7 +70,7 @@ export function patchAmbRuntime(code){
   if(code.includes(v3Evidence))code=code.replace(v3Evidence,ambEvidence);
   if(code.includes('        ...(m.ambMatch ? {ambMatched:true,ambPolicy:')&&!code.includes(ambEvidence)){
     const old=between(code,'        ...(m.ambMatch ? {ambMatched:true,ambPolicy:', '        company: m.b.company');
-    assert(createHash('sha256').update(old).digest('hex')==='1634c39b70a8e7f2d5ae964228b7e8ec772ae28b7a78a4ebbfbfe39cbd2e29a3','AMB evidence drifted');
+    assert(new Set(['1634c39b70a8e7f2d5ae964228b7e8ec772ae28b7a78a4ebbfbfe39cbd2e29a3','6c335badd17022f2c741db7cd6797bab17ca59bf56d35f401aee7793fb486f44']).has(createHash('sha256').update(old).digest('hex')),'AMB evidence drifted');
     code=code.replace(old,ambEvidence);
   }
   code=install(code,evidence,evidence+'\n'+ambEvidence.trimEnd());
@@ -78,7 +78,7 @@ export function patchAmbRuntime(code){
   const review=between(engine,'    function ambPmReviewCheck(s,b){',exception);
   if(code.includes('    function ambPmReviewCheck(s,b){')){
     const old=between(code,'    function ambPmReviewCheck(s,b){',exception);
-    assert(old===review||createHash('sha256').update(old).digest('hex')==='9a2af823630c30b1ca908ee201dc5c95ed1176713e6611f3f27ae4358ec4d16e','AMB review reasons drifted');
+    assert(old===review||new Set(['9a2af823630c30b1ca908ee201dc5c95ed1176713e6611f3f27ae4358ec4d16e','b56ee4d75a7d0f8d7e363a41fa2796ed9ea7e0b79dbc74fb86e42857f0e49ae3']).has(createHash('sha256').update(old).digest('hex')),'AMB review reasons drifted');
     code=code.replace(old,review);
   }else code=install(code,exception,review+exception);
   code=install(code,'? catpayReviewCheck(s, b) : null;','? ambPmReviewCheck(s,b) || catpayReviewCheck(s, b) : null;');

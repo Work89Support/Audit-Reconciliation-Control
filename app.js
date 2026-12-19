@@ -5101,7 +5101,7 @@ VIEWS.matching = (root) => {
   state.matchIndex = Math.min(state.matchIndex, list.length - 1);
   const e = list[state.matchIndex];
   const matchingCheck = (e.customerDetails || e.customer_details)?.matchingCheck;
-  const tol = e.company === '3NF' && matchingCheck?.policy === '3nf-amb-pm-3h-v2'
+  const tol = e.company === '3NF' && ['3nf-amb-pm-3h-v2','3nf-amb-askmepay-withdraw-v1','3nf-amb-bank-3h-v1'].includes(matchingCheck?.policy)
     ? matchingCheck.toleranceSec : e.direction === "ถอน" ? DB.settings.toleranceWithdraw : DB.settings.toleranceDeposit;
   const bankRule = (DB.banks.find((bank) => bank.code === e.bank) || {}).rule || "ใช้กฎมาตรฐานจากข้อมูลที่มีในไฟล์";
   const ruleBreach = {
