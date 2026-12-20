@@ -1864,19 +1864,80 @@ const Engine = (() => {
     }
     const ambBankVisited=new Set();
     const ambBankSourceKey=r=>r.source_file_id&&Number.isInteger(r.rowNo)&&r.rowNo>0?JSON.stringify([r.source_file_id,r.rowNo]):null;
+    const ambScbDeposit=r=>isAmb(r)&&!r.isPmChannel&&r.bank==='SCB'&&r.direction==='deposit';
+    const ambBankReview=new Map();
+    // Unit-capacity min-cost flow maximizes pair count, then minimizes total
+    // time distance without a bit mask or a 12-row limit. A matched edge is
+    // safe only when no equal-cost residual cycle can replace it. Include the
+    // source/sink in that proof so unequal-size groups are checked as well.
+    const ambScbAssignment=(sources,indexes)=>{
+      const n=sources.length,m=indexes.length,sink=n+m+1,size=sink+1,graph=Array.from({length:size},()=>[]),pairs=[];
+      const add=(u,v,cost)=>{const edge={to:v,rev:graph[v].length,cap:1,cost};graph[u].push(edge);graph[v].push({to:u,rev:graph[u].length-1,cap:0,cost:-cost});return edge;};
+      sources.forEach((s,p)=>add(0,p+1,0));indexes.forEach((i,p)=>add(n+p+1,sink,0));
+      const positions=new Map(indexes.map((i,p)=>[i,p]));
+      sources.forEach((s,p)=>{for(const i of ambBankEdges.get(s)||[]){const q=positions.get(i);if(q===undefined)continue;
+        const u=p+1,v=n+q+1,edge=add(u,v,timeDistance(s,boRecords[i]));pairs.push({s,i,u,v,edge});}});
+      const potential=Array(size).fill(0);let matches=0;
+      while(true){
+        const distance=Array(size).fill(Infinity),used=Array(size).fill(false),previous=Array(size);distance[0]=0;
+        for(let step=0;step<size;step++){
+          let u=-1;for(let v=0;v<size;v++)if(!used[v]&&(u<0||distance[v]<distance[u]))u=v;
+          if(u<0||!Number.isFinite(distance[u]))break;used[u]=true;
+          graph[u].forEach((edge,k)=>{if(!edge.cap)return;const next=distance[u]+edge.cost+potential[u]-potential[edge.to];
+            if(next<distance[edge.to]){distance[edge.to]=next;previous[edge.to]=[u,k];}});
+        }
+        if(!Number.isFinite(distance[sink]))break;
+        for(let v=0;v<size;v++)potential[v]+=Math.min(distance[v],distance[sink]);
+        for(let v=sink;v!==0;){const [u,k]=previous[v],edge=graph[u][k];edge.cap--;graph[v][edge.rev].cap++;v=u;}matches++;
+      }
+      // Feasible residual potentials from a virtual source connected to every
+      // vertex. Zero reduced-cost SCCs describe every alternate optimum.
+      const residualPotential=Array(size).fill(0);
+      for(let step=1;step<size;step++){let changed=false;
+        graph.forEach((edges,u)=>edges.forEach(edge=>{if(edge.cap&&residualPotential[edge.to]>residualPotential[u]+edge.cost){residualPotential[edge.to]=residualPotential[u]+edge.cost;changed=true;}}));
+        if(!changed)break;
+      }
+      const zero=Array.from({length:size},()=>[]),reverse=Array.from({length:size},()=>[]);
+      graph.forEach((edges,u)=>edges.forEach(edge=>{if(edge.cap&&edge.cost+residualPotential[u]-residualPotential[edge.to]===0){zero[u].push(edge.to);reverse[edge.to].push(u);}}));
+      const seen=new Set(),order=[];
+      for(let root=0;root<size;root++){if(seen.has(root))continue;seen.add(root);const stack=[[root,0]];
+        while(stack.length){const top=stack[stack.length-1],next=zero[top[0]][top[1]++];
+          if(next===undefined){order.push(top[0]);stack.pop();}else if(!seen.has(next)){seen.add(next);stack.push([next,0]);}}}
+      const component=Array(size).fill(-1);let componentId=0;
+      for(const root of order.reverse()){if(component[root]>=0)continue;const stack=[root];component[root]=componentId;
+        while(stack.length){for(const v of reverse[stack.pop()])if(component[v]<0){component[v]=componentId;stack.push(v);}}componentId++;}
+      const selected=pairs.filter(p=>p.edge.cap===0);
+      const forced=selected.filter(p=>{const back=graph[p.v][p.edge.rev];
+        return back.cost+residualPotential[p.v]-residualPotential[p.u]!==0||component[p.u]!==component[p.v];});
+      const ambiguousRows=new Set();
+      for(const p of pairs){const edge=p.edge.cap?p.edge:graph[p.v][p.edge.rev],u=p.edge.cap?p.u:p.v,v=p.edge.cap?p.v:p.u;
+        if(edge.cost+residualPotential[u]-residualPotential[v]===0&&component[u]===component[v]){ambiguousRows.add(p.s);ambiguousRows.add(boRecords[p.i]);}}
+      return {matches,forced,ambiguous:selected.length!==forced.length,ambiguousRows};
+    };
     for(const start of ambBankRows){
       if(ambBankVisited.has(start)||!(ambBankEdges.get(start)||[]).length)continue;
       const sources=[],targets=new Set(),queue=[start];
       while(queue.length){const s=queue.pop();if(ambBankVisited.has(s))continue;ambBankVisited.add(s);sources.push(s);
         for(const i of ambBankEdges.get(s)||[]){if(targets.has(i))continue;targets.add(i);queue.push(...ambBankPeers.get(i)||[]);}}
       const indexes=[...targets];
-      if(sources.length>12||indexes.length>12)continue;
+      const scalable=sources.every(ambScbDeposit);
+      if(!scalable&&(sources.length>12||indexes.length>12))continue;
       const needsSourceProof=sources.some(s=>(ambBankRaw.get(s)||[]).length>1)
         ||indexes.some(i=>(ambBankRawPeers.get(i)||[]).length>1);
       if(needsSourceProof){const sk=sources.map(ambBankSourceKey),bk=indexes.map(i=>ambBankSourceKey(boRecords[i]));
-        if(sk.some(k=>!k)||bk.some(k=>!k)||new Set(sk).size!==sk.length||new Set(bk).size!==bk.length)continue;}
+        const missing=sk.some(k=>!k)||bk.some(k=>!k),duplicate=new Set(sk).size!==sk.length||new Set(bk).size!==bk.length;
+        if(missing||duplicate){if(scalable)for(const r of [...sources,...indexes.map(i=>boRecords[i])])ambBankReview.set(r,{code:missing?'source_proof_missing':'source_identity_duplicate',message:missing?'หลักฐานรหัสไฟล์หรือเลขแถวต้นทางไม่ครบ จึงยังยืนยันคู่ไม่ได้':'พบรหัสไฟล์และเลขแถวต้นทางซ้ำ จึงยังยืนยันคู่ไม่ได้'});continue;}}
       const sourceOrder=(a,b)=>a.sec-b.sec||String(a.source_file_id||'').localeCompare(String(b.source_file_id||''))||a.rowNo-b.rowNo;
       sources.sort(sourceOrder);indexes.sort((a,b)=>sourceOrder(boRecords[a],boRecords[b]));
+      if(scalable){
+        const optimum=ambScbAssignment(sources,indexes),forcedRows=new Set();
+        for(const {s,i} of optimum.forced){const b=boRecords[i];forcedRows.add(s);forcedRows.add(b);boUsed[i]=1;ambMatched.add(s);
+          matched.push({s,b,dt:timeDistance(s,b),ambMatch:true,ambBankBatch:true,ambBankTailProof:ambBankTailState(s,b)===1,
+            ambBankGroup:{stm:sources.length,bo:indexes.length,matched:optimum.matches,unique:!optimum.ambiguous,forced:true}});}
+        for(const r of [...sources,...indexes.map(i=>boRecords[i])])if(!forcedRows.has(r)){const ambiguous=optimum.ambiguousRows.has(r);
+          ambBankReview.set(r,{code:ambiguous?'ambiguous_assignment':'candidate_reserved',message:ambiguous?'มีชุดจับคู่ 1:1 ที่ดีที่สุดได้มากกว่าหนึ่งชุด คงรายการที่ยังยืนยันคู่ไม่ได้ไว้ตรวจ':'คู่ที่เข้าเกณฑ์ถูกใช้กับรายการอื่นในชุดจับคู่ 1:1 ที่แน่นอนแล้ว คงรายการนี้ไว้ตรวจ'});}
+        continue;
+      }
       const positionOf=new Map(indexes.map((i,p)=>[i,p])),memo=new Map();
       const solve=(position,mask)=>{
         if(position===sources.length)return {matches:0,cost:0,ways:1,choice:-1};
@@ -2775,6 +2836,11 @@ const Engine = (() => {
       if(!timed.length)return result('time_missing','เวลาไม่ครบสองฝั่ง ยังตรวจกรอบ 3 ชั่วโมงไม่ได้');
       const differenceSec=Math.min(...timed.map(r=>timeDistance(src,r)));
       if(differenceSec>toleranceSec)return result('time_window_exceeded',`${label}และยอดตรง แต่เวลาต่าง ${differenceSec} วินาที เกินกรอบ 3 ชั่วโมง (10800 วินาที)`,differenceSec);
+      if(ambScbDeposit(src)){
+        const review=ambBankReview.get(src);if(review)return result(review.code,review.message,differenceSec);
+        const candidates=timed.filter(r=>timeDistance(src,r)<=toleranceSec);
+        if(candidates.length&&candidates.every(r=>ambBankTailState(s||r,b||r)<0))return result('customer_account_conflict','พบยอดและเวลาเข้าเกณฑ์ แต่เลขท้ายบัญชีลูกค้าขัดกัน จึงยังยืนยันคู่ไม่ได้',differenceSec);
+      }
       return result('ambiguous_or_reserved',`${label}และยอดตรงในกรอบ 3 ชั่วโมง (10800 วินาที) แต่ยังยืนยันคู่แบบ 1:1 ไม่ได้ คงไว้ตรวจคู่ซ้ำ/กำกวม`,differenceSec);
     }
     function mkException(type, s, b, dt) {

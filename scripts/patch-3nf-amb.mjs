@@ -48,7 +48,7 @@ export function patchAmbRuntime(code){
   const ambBlock=between(engine,ambStart,identity);
   if(code.includes(ambStart)){
     const existing=between(code,ambStart,identity);
-    const known=new Set(['e6c940923eef6812607867634919ceb92aa2329f16a9b66b2db8e80fca0d9ef6','edf043a529da881ea8b70ded33ca32f284afc20ca345f645046409d5d82b5e3f','30c4f15ba3e1e57db7fa65443c5d0b3417b99e2a245ee66a1bc4582b4d49d918','57715bce9f0bcf0aa987d5831adf0df8851ba1c0765f9753e90a7ad82179193b','30c6c94f9aa84a18d27f7f7d98bc0dc7e70ce18ccdb1b405697903b20eb82760']);
+    const known=new Set(['e6c940923eef6812607867634919ceb92aa2329f16a9b66b2db8e80fca0d9ef6','edf043a529da881ea8b70ded33ca32f284afc20ca345f645046409d5d82b5e3f','30c4f15ba3e1e57db7fa65443c5d0b3417b99e2a245ee66a1bc4582b4d49d918','57715bce9f0bcf0aa987d5831adf0df8851ba1c0765f9753e90a7ad82179193b','30c6c94f9aa84a18d27f7f7d98bc0dc7e70ce18ccdb1b405697903b20eb82760','16746b6e7432c7d25a21cf77457e7bb843e73a7300cf72b095c1964ed794d659']);
     assert(existing===ambBlock || known.has(createHash('sha256').update(existing).digest('hex')),'AMB matching policy drifted');
     code=code.replace(existing,ambBlock);
   }else code=install(code,identity,ambBlock+identity);
@@ -78,7 +78,7 @@ export function patchAmbRuntime(code){
   const review=between(engine,'    function ambPmReviewCheck(s,b){',exception);
   if(code.includes('    function ambPmReviewCheck(s,b){')){
     const old=between(code,'    function ambPmReviewCheck(s,b){',exception);
-    assert(old===review||new Set(['9a2af823630c30b1ca908ee201dc5c95ed1176713e6611f3f27ae4358ec4d16e','b56ee4d75a7d0f8d7e363a41fa2796ed9ea7e0b79dbc74fb86e42857f0e49ae3']).has(createHash('sha256').update(old).digest('hex')),'AMB review reasons drifted');
+    assert(old===review||new Set(['9a2af823630c30b1ca908ee201dc5c95ed1176713e6611f3f27ae4358ec4d16e','b56ee4d75a7d0f8d7e363a41fa2796ed9ea7e0b79dbc74fb86e42857f0e49ae3','11dcca25e39393d5b6b345f1ec3856f8a7c838c27b0699b2c33fd0337107f18b']).has(createHash('sha256').update(old).digest('hex')),'AMB review reasons drifted');
     code=code.replace(old,review);
   }else code=install(code,exception,review+exception);
   code=install(code,'? catpayReviewCheck(s, b) : null;','? ambPmReviewCheck(s,b) || catpayReviewCheck(s, b) : null;');
