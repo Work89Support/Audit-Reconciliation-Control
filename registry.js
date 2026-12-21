@@ -1453,6 +1453,8 @@ const Registry = (() => {
   // AMB provider aliases contain no bank/customer data.
   for (const provider of ['AUTOPEER','ASKMEPAY']) ACCOUNTS.push({subco:'3NF',provider,bank:'',account:'',name:provider,type:'ถอน-ฝาก',channel:provider,source:'pm',file:provider,note:'AMB'});
   const TITLE_RE = /^(คุณ|นางสาว|นาง|นาย|น\.ส\.|น\.ส|ที่)/;
+  // mr9_catpay_v1: CATPAY also uses the same reviewed rules for MR9.
+  for (const direction of ["D", "W"]) ACCOUNTS.push({subco:"MR9",provider:"CATPAY",bank:"",account:"",accountRaw:"",name:"",type:"PM",channel:"CATPAY",source:"pm",file:`MR9_PM_CATPAY_${direction}_ว-ด-ป.csv`,note:"CATPAY (P2P) · MR9"});
   // สองบัญชีใหม่นี้เปิดเฉพาะ 3XB ตามกฎฝาก/ถอนที่ผู้ใช้ยืนยัน
   for (const [provider, label] of [['CATPAY','3xbet_catpay(catpay)(P2P)'],['JINLIPAY','พร้อมเพย์-JLP(jinlipay)(P2P)']]) {
     for (const direction of ['ถอน','ฝาก']) ACCOUNTS.push({subco:'3XB',provider,bank:'',account:'',accountRaw:'',name:'',type:'PM',channel:provider,source:'pm',file:`3XB_PM_${provider}_${direction === 'ฝาก' ? 'D' : 'W'}_ว-ด-ป.xlsx`,note:label+' · 3XB'});

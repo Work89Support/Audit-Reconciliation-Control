@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {withoutMr9Catpay,patchMr9CatpayCode} from './patch-mr9-catpay.mjs';
 export const catpayDepositPolicy = `      // 3XB CATPAY deposits settle only with the provider's successed status.
       // Keep other providers and CATPAY withdrawals on their existing policy.
       const threeXbCatpayDeposit = subco === "3XB" && provider === "CATPAY" && dir === "deposit";
@@ -10,6 +11,7 @@ export const catpayDepositPolicy = `      // 3XB CATPAY deposits settle only wit
       }
 `;
 export function patchCatpayDepositCode(code){
+ if(code.includes('// mr9_catpay_v1:'))return patchMr9CatpayCode(patchCatpayDepositCode(withoutMr9Catpay(code)));
  if(code.includes('const threeXbCatpayDeposit =')){
   assert.ok(code.includes(catpayDepositPolicy),'Existing CATPAY deposit policy drifted');return code;
  }

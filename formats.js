@@ -695,12 +695,13 @@ const Formats = (() => {
         || (provRaw ? provRaw.toUpperCase() : "PM");
       // These withdrawal exports may wrap the BO transaction code as ="...".
       // Unwrap only that exact text envelope; retain raw cells and leading zeros.
+      // mr9_catpay_v1: MR9 shares the reviewed CATPAY fields and status policy.
       const mr9MonopayWithdrawal = provider === "MONOPAY" && dir === "withdraw"
         && normalizeCompany((meta && meta.subco) || company) === "MR9";
       const threeXbJinlipayWithdrawal = provider === "JINLIPAY" && dir === "withdraw"
         && normalizeCompany((meta && meta.subco) || company) === "3XB";
       const threeXbCatpayWithdrawal = provider === "CATPAY" && dir === "withdraw"
-        && normalizeCompany((meta && meta.subco) || company) === "3XB";
+        && ["3XB", "MR9"].includes(normalizeCompany((meta && meta.subco) || company));
       const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal || threeXbCatpayWithdrawal
         ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1")
         : provider === "CELOX"
@@ -712,12 +713,14 @@ const Formats = (() => {
         return drop("ANT/anypay: รอตรวจไฟล์ตัวอย่างเพื่อยืนยันช่องยอดและเวลา PM (ยังไม่ปิดเคสอัตโนมัติ)"), null;
       }
       const xbProviders = ["AUTOPEER", "AZPAY", "COREPAY", "CYBERPLUS", "12PAY", "MYPAY"];
-      const threeXbOnlyProvider = subco === "3XB" && ["LOCALPAY", "CELOX", "CATPAY", "JINLIPAY"].includes(provider);
+      const threeXbOnlyProvider = subco === "3XB" && ["LOCALPAY", "CELOX", "CATPAY", "JINLIPAY"].includes(provider)
+        || subco === "MR9" && provider === "CATPAY";
       const mr9OnlyProvider = subco === "MR9" && provider === "MONOPAY";
-      const threeXbStrictProvider = subco === "3XB" && ["CATPAY", "JINLIPAY"].includes(provider);
+      const threeXbStrictProvider = subco === "3XB" && ["CATPAY", "JINLIPAY"].includes(provider)
+        || subco === "MR9" && provider === "CATPAY";
       const strictProviderFields = mr9OnlyProvider || threeXbStrictProvider;
       if (["CATPAY", "JINLIPAY"].includes(provider) && !threeXbStrictProvider) {
-        throw new Error(`${provider}: ยังไม่เปิดใช้สำหรับ ${subco || "บริษัทที่ไม่ระบุ"} — รองรับเฉพาะ 3XB`);
+        throw new Error(`${provider}: ยังไม่เปิดใช้สำหรับ ${subco || "บริษัทที่ไม่ระบุ"} — รองรับเฉพาะ 3XB และ CATPAY ของ MR9`);
       }
       if (XB_COMPANIES.has(subco) && !xbProviders.includes(provider) && !threeXbOnlyProvider && !mr9OnlyProvider) {
         return drop(provider === "QPAY"
@@ -730,11 +733,11 @@ const Formats = (() => {
       const jinlipayWithdrawal = subco === "3XB" && provider === "JINLIPAY" && dir === "withdraw";
       // 3XB CATPAY deposits settle only with the provider's successed status.
       // Keep other providers and CATPAY withdrawals on their existing policy.
-      const threeXbCatpayDeposit = subco === "3XB" && provider === "CATPAY" && dir === "deposit";
+      const threeXbCatpayDeposit = ["3XB", "MR9"].includes(subco) && provider === "CATPAY" && dir === "deposit";
       if (threeXbCatpayDeposit && status !== "successed") {
         return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ฝากรับเฉพาะ successed"), null;
       }
-      const catpayWithdrawal = subco === "3XB" && provider === "CATPAY" && dir === "withdraw";
+      const catpayWithdrawal = ["3XB", "MR9"].includes(subco) && provider === "CATPAY" && dir === "withdraw";
       if (catpayWithdrawal && status !== "successed") {
         return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ถอนรับเฉพาะ successed"), null;
       }

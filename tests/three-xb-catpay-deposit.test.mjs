@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
 import {catpayDepositPolicy,patchCatpayDepositCode,patchCatpayDepositWorkflow} from '../scripts/patch-3xb-catpay-deposit.mjs';
+import {withoutMr9Catpay} from '../scripts/patch-mr9-catpay.mjs';
 const workflow=process.env.CATPAY_TEST_WORKFLOW&&JSON.parse(fs.readFileSync(process.env.CATPAY_TEST_WORKFLOW));
 const code=workflow?.nodes.find(n=>n.name==='แปลงรายการเป็นมาตรฐาน').parameters.jsCode;
 function moduleCode(name){if(!code)return fs.readFileSync(name.toLowerCase()+'.js','utf8');const start=code.indexOf('const '+name+' ='),end=code.indexOf('\n})();',start);assert(start>=0&&end>start);return code.slice(start,end+7);}
@@ -24,7 +25,7 @@ const canonical=fs.readFileSync('formats.js','utf8');assert.equal(patchCatpayDep
 if(workflow){const next=patchCatpayDepositWorkflow(workflow);assert.deepEqual(next,workflow,'published reader already contains exact shared policy');}
 for(const path of ['n8n/audit-headless-worker.json','n8n/audit-round-worker.json','n8n/audit-account-recheck.json']){
  const w=JSON.parse(fs.readFileSync(path));const modules=w.nodes.filter(n=>n.parameters?.jsCode?.includes('const threeXbStrictProvider ='));
- assert.equal(modules.length,2);assert.ok(modules.every(n=>n.parameters.jsCode.includes(catpayDepositPolicy)),path+' must embed the exact shared policy');
+ assert.equal(modules.length,2);assert.ok(modules.every(n=>withoutMr9Catpay(n.parameters.jsCode).includes(catpayDepositPolicy)),path+' must embed the exact shared policy');
  assert.deepEqual(patchCatpayDepositWorkflow(w),w,path+' patch must be idempotent and preserve orchestration');
 }
 console.log('PASS 3XB CATPAY deposits: customerId/realAmount/paymentTime, successed-only, explicit non-success handling, exact matching and unchanged other providers/withdrawals.');

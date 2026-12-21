@@ -968,7 +968,7 @@
       amount:row.pmSource?.amountColumn||'จำนวนเงิน',
     };
     const time=row.pmSource?.noTime?'ไม่มีเวลาใน STM':row.pmSource?.timeColumn||(ant?'รอยืนยันช่องเวลา ANT':row.direction==='withdraw'?'updateTime':'paymentTime');
-    const amount=row.pmSource?.amountColumn||(ant?'รอยืนยันช่องยอด ANT':row.direction==='deposit'?'realAmount':row.company==='3XB'&&/CATPAY/i.test(row.account)?'transferredAmount':/^(AT|M)$/.test(providerOf(row.account))?'transferredAmount':'amount');
+    const amount=row.pmSource?.amountColumn||(ant?'รอยืนยันช่องยอด ANT':row.direction==='deposit'?'realAmount':['3XB','MR9'].includes(row.company)&&/CATPAY/i.test(row.account)?'transferredAmount':/^(AT|M)$/.test(providerOf(row.account))?'transferredAmount':'amount');
     return {time,amount};
   }
   function ambOrderWithdrawal(row){
@@ -985,7 +985,7 @@
     return 'ผลตรวจเดิมของ 3NF PM: ตรวจยูส ยอด เวลา และคู่กำกวมตามรอบที่บันทึกไว้ ยังไม่ได้รันประเมินใหม่ด้วยกรอบ 3 ชั่วโมง';
   }
   function catpayCaseExplanation(item){
-    if(String(item?.company||'').toUpperCase()!=='3XB'||!/CATPAY/i.test(String(item?.account||'')))return '';
+    if(!['3XB','MR9'].includes(String(item?.company||'').toUpperCase())||!/CATPAY/i.test(String(item?.account||'')))return '';
     const check=(item.customerDetails||item.customer_details)?.matchingCheck;
     if(check?.policy==='catpay-time-window-v1'&&check.message)return check.message;
     const deposit=directionOf(item.direction)==='deposit',type=item.type||item.ex_type;
@@ -1006,7 +1006,7 @@
       const fields=pm?`${/ASKMEPAY/.test(row.account)?'payer_username':'Username'} + ${source.amount} + ${source.time}`:`เวลา/วันที่มีผล ↔ ${row.direction==='deposit'?'Slip Date':'Date'} + Amount`;
       return `AMB: ${fields} · ${row.isPair?'คู่เดียวตามกฎ':ambCaseExplanation(row.case)||'ยังไม่พบคู่ครบตามกฎ ต้องตรวจหลักฐาน/เวลา/คู่ซ้ำ'}`;
     }
-    const catpay=row.company==='3XB'&&/CATPAY/i.test(row.account||'');
+    const catpay=['3XB','MR9'].includes(row.company)&&/CATPAY/i.test(row.account||'');
     if(catpay&&row.isPair&&Number.isFinite(row.catpayTimeToleranceSec)){
       const source=sourceColumns(row),identity=row.direction==='deposit'?'customerId / User':'transactionId / รหัส';
       return `CATPAY: ${identity} และ ${source.amount} ตรงกัน · ${source.time} ต่าง ${secondsBetween(row)} · กรอบ ${row.catpayTimeToleranceSec} วินาที · คู่เดียวไม่กำกวม`;

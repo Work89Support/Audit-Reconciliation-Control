@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {withoutMr9Catpay,patchMr9CatpayCode} from './patch-mr9-catpay.mjs';
 const patches = [
   [
     "    // 3XB CATPAY/JINLIPAY ต้องตรงครบสามช่อง ไม่ใช้ Sapan หรือยอดอย่างเดียวข้ามกฎ\n    const threeXbNewProviders = new Set([\"CATPAY\", \"JINLIPAY\"]);\n    const newProviderOf = r => String(r.account || r.channel || \"\").toUpperCase();\n    const threeXbNewProviderFieldsMatch = (s, b) => {\n      const provider = newProviderOf(s);\n      if (!threeXbNewProviders.has(provider) || provider !== newProviderOf(b)\n        || auditCompanyOf(s) !== \"3XB\" || auditCompanyOf(b) !== \"3XB\"\n        || s.direction !== b.direction || !s.date || s.date !== b.date\n        || !Number.isFinite(s.sec) || !Number.isFinite(b.sec)\n        || (s.minutePrecision === false && b.minutePrecision === false\n          ? s.sec !== b.sec : Math.floor(s.sec / 60) !== Math.floor(b.sec / 60))\n        || !Number.isFinite(s.amount) || s.amount <= 0 || s.amount !== b.amount) return false;\n      if (s.direction === \"deposit\") {\n        const user = memberIdentityText(s.memberCode);\n        return !!user && user === memberIdentityText(b.memberCode);\n      }\n      if (s.direction === \"withdraw\") {\n        const transaction = identityText(s.transactionId);\n        return !!transaction && transaction === identityText(b.ref);\n      }\n      return false;\n    };\n    const threeXbNewByStatement = new Map(), threeXbNewByBo = new Map();\n    for (const s of stmRecords.filter(r => threeXbNewProviders.has(newProviderOf(r)))) {\n      const candidates = boRecords.filter(b => threeXbNewProviderFieldsMatch(s, b));\n      threeXbNewByStatement.set(s, candidates);\n      for (const b of candidates) threeXbNewByBo.set(b, (threeXbNewByBo.get(b) || 0) + 1);\n    }\n    const threeXbNewProviderIdentityMatches = (s, b) => {\n      if (![s, b].some(r => threeXbNewProviders.has(newProviderOf(r)))) return true;\n      const candidates = threeXbNewByStatement.get(s) || [];\n      return candidates.length === 1 && candidates[0] === b && threeXbNewByBo.get(b) === 1;\n    };\n",
@@ -25,6 +26,7 @@ const patches = [
   ]
 ];
 export function patchCatpayTimeWindowCode(code) {
+  if(code.includes('// mr9_catpay_v1:'))return patchMr9CatpayCode(patchCatpayTimeWindowCode(withoutMr9Catpay(code)));
   for (const [before, after] of patches) {
     // New AMB diagnostics share the existing exception field; retain both
     // policies when checking an already-patched worker for idempotence.
