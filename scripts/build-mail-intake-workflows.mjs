@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {patchMailPullReceipts} from './patch-mail-pull-receipts.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const gmailCredentials={gmailOAuth2:{id:'REPLACE_GMAIL_CRED',name:'Gmail (work.ltd89)'}};
@@ -60,5 +61,5 @@ const queue={
   settings:{executionOrder:'v1',saveManualExecutions:true,timezone:'Asia/Bangkok',callerPolicy:'workflowsFromSameOwner'},pinData:{},meta:{instanceId:'audit-ai-reconciliation'},tags:[{name:'audit'},{name:'mail-intake'},{name:'backfill'}]
 };
 
-for(const [file,workflow] of [['audit-mail-registry-poller.json',poller],['audit-mail-pull-queue.json',queue]])fs.writeFileSync(path.join(root,'n8n',file),JSON.stringify(workflow,null,2)+'\n');
+for(const [file,workflow] of [['audit-mail-registry-poller.json',poller],['audit-mail-pull-queue.json',patchMailPullReceipts(queue)]])fs.writeFileSync(path.join(root,'n8n',file),JSON.stringify(workflow,null,2)+'\n');
 

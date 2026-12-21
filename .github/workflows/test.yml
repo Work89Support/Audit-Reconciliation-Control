@@ -34,7 +34,7 @@ jobs:
       - name: Verify operational registry roles without expanding finance access
         run: node tests/operational-hold-registry.test.cjs
       - name: Verify separate mail intake registry and pull queue
-        run: node scripts/build-mail-intake-workflows.mjs && node tests/mail-intake-control.test.cjs
+        run: node scripts/build-mail-intake-workflows.mjs && node tests/mail-intake-control.test.cjs && node tests/mail-pull-receipt.test.mjs
       - name: Verify clarification request receipt and preserved navigation
         run: npm run test:ui-qa
       - name: Verify all-role evidence checklist

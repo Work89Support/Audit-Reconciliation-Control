@@ -1,0 +1,30 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+const require=createRequire(import.meta.url);
+const {candidateMessageIds,mailPullReceiptUrl,mailPullReceipt}=require('./mail-pull-receipt.cjs');
+export const lookupName='ตรวจใบรับเมลที่เข้าคลังแล้ว';
+export const receiptSummaryCode='const MESSAGE_ID=/^[0-9a-f]{8,64}$/i;\n'+[candidateMessageIds,mailPullReceipt].map(f=>f.toString()).join('\n')+`\nconst request=$('สร้างคำค้นย้อนหลัง').first().json.request;\nconst errors=$('ส่งเมลย้อนหลังเข้า Workflow Live').all().map(i=>i.json?.error).filter(Boolean);\nreturn [{json:mailPullReceipt(request,$('แนบเลขคำขอ').all(),$input.all(),errors)}];`;
+const summary=receiptSummaryCode;
+export const receiptLookupExpression='={{ (()=>{ const MESSAGE_ID=/^[0-9a-f]{8,64}$/i; '+candidateMessageIds.toString()+'; '+mailPullReceiptUrl.toString()+`; return mailPullReceiptUrl($vars.SUPABASE_URL,$('แนบเลขคำขอ').all()); })() }}`;
+const oldSummary="const request=$('สร้างคำค้นย้อนหลัง').first().json.request;\nconst count=$input.all().length;\nreturn [{json:{id:request.id,status:count>=20?'partial':'completed',found:count,imported:count,skipped:0,receipt:{archive_only:true,limit:20}}}];";
+export function patchMailPullReceipts(workflow){
+ const w=structuredClone(workflow),get=name=>{const n=w.nodes.find(n=>n.name===name);assert(n,'Missing receipt node '+name);return n;};
+ const live=get('ส่งเมลย้อนหลังเข้า Workflow Live'),aggregate=get('สรุปผลนำเข้า'),finish=get('บันทึกใบรับผลดึง'),claim=get('รับคำขอหนึ่งรายการ');
+ assert.equal(live.type,'n8n-nodes-base.executeWorkflow');assert.equal(live.parameters.options.waitForSubWorkflow,true,'Must await storage before issuing receipt');
+ assert([oldSummary,summary].includes(aggregate.parameters.jsCode),'Mail receipt summary drifted');
+ live.alwaysOutputData=true;live.onError='continueRegularOutput';aggregate.parameters.jsCode=summary;
+ const found=w.nodes.find(n=>n.name===lookupName);
+ const lookup={parameters:{method:'GET',url:receiptLookupExpression,authentication:claim.parameters.authentication,nodeCredentialType:claim.parameters.nodeCredentialType,options:{timeout:30000}},id:'mail-pull-stored-receipts-v1',name:lookupName,type:'n8n-nodes-base.httpRequest',typeVersion:4.2,position:[1040,220],credentials:structuredClone(claim.credentials),alwaysOutputData:true,onError:'continueRegularOutput',executeOnce:true};
+ const semantic=n=>{const v=structuredClone(n);delete v.id;delete v.position;v.parameters.method=v.parameters.method||'GET';return v;};
+ if(found){assert.deepEqual(semantic({...found,executeOnce:true}),semantic(lookup),'Mail receipt lookup drifted');found.executeOnce=true;}else w.nodes.push(lookup);
+ const edge=n=>({main:[[{node:n,type:'main',index:0}]]});
+ assert([JSON.stringify(edge('สรุปผลนำเข้า')),JSON.stringify(edge(lookupName))].includes(JSON.stringify(w.connections[live.name])),'Mail receipt edge drifted');
+ w.connections[live.name]=edge(lookupName);w.connections[lookupName]=edge(aggregate.name);
+ const oldBody='={{ JSON.stringify({p_id:$json.id,p_status:$json.status,p_found:$json.found,p_imported:$json.imported,p_skipped:$json.skipped,p_error:null,p_receipt:$json.receipt}) }}';
+ const newBody=oldBody.replace('p_error:null','p_error:$json.error||null');
+ assert([oldBody,newBody].includes(finish.parameters.jsonBody),'Mail receipt finisher drifted');finish.parameters.jsonBody=newBody;
+ return w;
+}
+if(process.argv[1]===fileURLToPath(import.meta.url))for(const file of process.argv.slice(2))fs.writeFileSync(file,JSON.stringify(patchMailPullReceipts(JSON.parse(fs.readFileSync(file))),null,2)+'\n');
