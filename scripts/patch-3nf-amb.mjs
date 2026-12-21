@@ -25,7 +25,7 @@ export function patchAmbRuntime(code){
   const helpers=between(formats,'  // AMB exports phone-based member IDs','  const ROW = {');
   if(code.includes('  // AMB exports phone-based member IDs')){
     const existing=between(code,'  // AMB exports phone-based member IDs','  const ROW = {');
-    assert(existing===helpers||new Set(['36255071fcbbb648cfe52f8c9ca8c1269a47979399ff855ad8a3c4a62bf5626e','91222be62d5da44e1df5aec73b453c10171952859c510628941462844c741696']).has(createHash('sha256').update(existing).digest('hex')),'AMB format helpers drifted');
+    assert(existing===helpers||new Set(['f3d73988e5a5bb0ebe6aeaf53f68c3cbf86270a14657f76a94ec9c0841c99be0','36255071fcbbb648cfe52f8c9ca8c1269a47979399ff855ad8a3c4a62bf5626e','91222be62d5da44e1df5aec73b453c10171952859c510628941462844c741696']).has(createHash('sha256').update(existing).digest('hex')),'AMB format helpers drifted');
     code=code.replace(existing,helpers);
   }else code=install(code,'  const ROW = {',helpers+'  const ROW = {');
   const ambBo=between(formats,'    bo_amb(','    bo_transaction_export(');
