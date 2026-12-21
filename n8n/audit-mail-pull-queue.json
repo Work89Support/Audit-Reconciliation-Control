@@ -221,11 +221,13 @@
       "position": [
         920,
         120
-      ]
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "jsCode": "const request=$('สร้างคำค้นย้อนหลัง').first().json.request;\nconst count=$input.all().length;\nreturn [{json:{id:request.id,status:count>=20?'partial':'completed',found:count,imported:count,skipped:0,receipt:{archive_only:true,limit:20}}}];"
+        "jsCode": "const MESSAGE_ID=/^[0-9a-f]{8,64}$/i;\nfunction candidateMessageIds(items){\n const ids=[...new Set(items.map(i=>String(i?.json?.id||'')).filter(Boolean))];\n if(ids.some(id=>!MESSAGE_ID.test(id))||ids.length>20)throw Error('Invalid bounded Gmail message scope');\n return ids;\n}\nfunction mailPullReceipt(request,items,storedItems,upstreamErrors=[]){\n if(!request?.id||!request?.source_email)throw Error('Missing claimed mail pull request');\n const ids=candidateMessageIds(items),wanted=new Set(ids),rows=storedItems.flatMap(i=>Array.isArray(i?.json)?i.json:[i?.json]).filter(Boolean);\n const failures=[],verified=[],files=new Set();let fileCount=0;\n const errors=upstreamErrors.filter(Boolean).map(e=>String(typeof e==='object'?(e.message||e.description||JSON.stringify(e)):e).slice(0,300));\n for(const r of rows){if(r.error)errors.push(String(r.error.message||r.error).slice(0,300));else if(r.gmail_message_id&&!wanted.has(String(r.gmail_message_id)))failures.push({code:'unexpected_message'});}\n for(const id of ids){\n  const matches=rows.filter(r=>String(r.gmail_message_id||'')===id);\n  if(matches.length!==1){failures.push({message_id:id,code:matches.length?'duplicate_batch':'missing_batch'});continue;}\n  const b=matches[0],source=String(b.source_email||'').trim().toLowerCase();\n  if(source!==String(request.source_email).trim().toLowerCase()){failures.push({message_id:id,code:'source_mismatch'});continue;}\n  const list=Array.isArray(b.source_files)?b.source_files:[],declared=Number(b.file_count),local=new Set();\n  if(!['stored','parsed','completed'].includes(b.status)||!Number.isInteger(declared)||declared<1||list.length!==declared){failures.push({message_id:id,code:'incomplete_files'});continue;}\n  if(list.some(f=>!f?.id||!f.file_name||!String(f.storage_path||'').trim()||!Number.isFinite(Number(f.size_bytes))||Number(f.size_bytes)<=0||local.has(f.id)||files.has(f.id)||(local.add(f.id),false))){failures.push({message_id:id,code:'invalid_or_duplicate_file'});continue;}\n  for(const file of list)files.add(file.id);fileCount+=list.length;verified.push(id);\n }\n const error=failures.length>0||errors.length>0;\n return {id:request.id,status:error?'error':ids.length>=20?'partial':'completed',found:ids.length,imported:verified.length,skipped:0,\n  error:error?'ยืนยันใบรับจากคลังไม่ครบ: '+[...failures.map(f=>f.code+(f.message_id?' '+f.message_id:'')),...errors].join(' | ').slice(0,1800):null,\n  receipt:{archive_only:true,limit:20,version:'mail-pull-stored-receipt-v1',message_ids:ids,verified_message_ids:verified,stored_file_count:fileCount,failures,upstream_errors:errors,intake_replayed:false}};\n}\nconst request=$('สร้างคำค้นย้อนหลัง').first().json.request;\nconst errors=$('ส่งเมลย้อนหลังเข้า Workflow Live').all().map(i=>i.json?.error).filter(Boolean);\nreturn [{json:mailPullReceipt(request,$('แนบเลขคำขอ').all(),$input.all(),errors)}];"
       },
       "id": "summary",
       "name": "สรุปผลนำเข้า",
@@ -260,7 +262,7 @@
         "url": "={{ $vars.SUPABASE_URL }}/rest/v1/rpc/finish_mail_pull_request",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({p_id:$json.id,p_status:$json.status,p_found:$json.found,p_imported:$json.imported,p_skipped:$json.skipped,p_error:null,p_receipt:$json.receipt}) }}"
+        "jsonBody": "={{ JSON.stringify({p_id:$json.id,p_status:$json.status,p_found:$json.found,p_imported:$json.imported,p_skipped:$json.skipped,p_error:$json.error||null,p_receipt:$json.receipt}) }}"
       },
       "id": "finish",
       "name": "บันทึกใบรับผลดึง",
@@ -276,6 +278,33 @@
           "name": "Supabase API"
         }
       }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ (()=>{ const MESSAGE_ID=/^[0-9a-f]{8,64}$/i; function candidateMessageIds(items){\n const ids=[...new Set(items.map(i=>String(i?.json?.id||'')).filter(Boolean))];\n if(ids.some(id=>!MESSAGE_ID.test(id))||ids.length>20)throw Error('Invalid bounded Gmail message scope');\n return ids;\n}; function mailPullReceiptUrl(base,items){\n const ids=candidateMessageIds(items);\n if(!ids.length)throw Error('No candidate messages for receipt lookup');\n return String(base).replace(/\\/$/,'')+'/rest/v1/mail_batches?select=id,gmail_message_id,source_email,status,file_count,source_files(id,file_name,size_bytes,storage_path)&gmail_message_id=in.('+ids.join(',')+')';\n}; return mailPullReceiptUrl($vars.SUPABASE_URL,$('แนบเลขคำขอ').all()); })() }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "mail-pull-stored-receipts-v1",
+      "name": "ตรวจใบรับเมลที่เข้าคลังแล้ว",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        220
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "REPLACE_SUPABASE_CRED",
+          "name": "Supabase API"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -379,7 +408,7 @@
       "main": [
         [
           {
-            "node": "สรุปผลนำเข้า",
+            "node": "ตรวจใบรับเมลที่เข้าคลังแล้ว",
             "type": "main",
             "index": 0
           }
@@ -402,6 +431,17 @@
         [
           {
             "node": "บันทึกใบรับผลดึง",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ตรวจใบรับเมลที่เข้าคลังแล้ว": {
+      "main": [
+        [
+          {
+            "node": "สรุปผลนำเข้า",
             "type": "main",
             "index": 0
           }
