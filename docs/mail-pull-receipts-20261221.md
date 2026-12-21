@@ -9,6 +9,8 @@ only the bounded candidate Gmail IDs from the existing mail/file registry. A
 message is confirmed only when one matching sender batch has all declared files
 with unique physical IDs, nonempty storage paths and positive file sizes.
 
+The registry lookup executes once per request, even when the child returns multiple
+items, so the same evidence is not repeated once per candidate message.
 The receipt records distinct found/verified message IDs, the stored file count,
 and verification failures. Missing storage proof or ingest/lookup errors produce
 an error receipt. A full twenty-message page remains partial. This verification

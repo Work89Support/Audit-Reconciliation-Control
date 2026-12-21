@@ -16,9 +16,9 @@ export function patchMailPullReceipts(workflow){
  assert([oldSummary,summary].includes(aggregate.parameters.jsCode),'Mail receipt summary drifted');
  live.alwaysOutputData=true;live.onError='continueRegularOutput';aggregate.parameters.jsCode=summary;
  const found=w.nodes.find(n=>n.name===lookupName);
- const lookup={parameters:{method:'GET',url:receiptLookupExpression,authentication:claim.parameters.authentication,nodeCredentialType:claim.parameters.nodeCredentialType,options:{timeout:30000}},id:'mail-pull-stored-receipts-v1',name:lookupName,type:'n8n-nodes-base.httpRequest',typeVersion:4.2,position:[1040,220],credentials:structuredClone(claim.credentials),alwaysOutputData:true,onError:'continueRegularOutput'};
+ const lookup={parameters:{method:'GET',url:receiptLookupExpression,authentication:claim.parameters.authentication,nodeCredentialType:claim.parameters.nodeCredentialType,options:{timeout:30000}},id:'mail-pull-stored-receipts-v1',name:lookupName,type:'n8n-nodes-base.httpRequest',typeVersion:4.2,position:[1040,220],credentials:structuredClone(claim.credentials),alwaysOutputData:true,onError:'continueRegularOutput',executeOnce:true};
  const semantic=n=>{const v=structuredClone(n);delete v.id;delete v.position;v.parameters.method=v.parameters.method||'GET';return v;};
- if(found)assert.deepEqual(semantic(found),semantic(lookup),'Mail receipt lookup drifted');else w.nodes.push(lookup);
+ if(found){assert.deepEqual(semantic({...found,executeOnce:true}),semantic(lookup),'Mail receipt lookup drifted');found.executeOnce=true;}else w.nodes.push(lookup);
  const edge=n=>({main:[[{node:n,type:'main',index:0}]]});
  assert([JSON.stringify(edge('สรุปผลนำเข้า')),JSON.stringify(edge(lookupName))].includes(JSON.stringify(w.connections[live.name])),'Mail receipt edge drifted');
  w.connections[live.name]=edge(lookupName);w.connections[lookupName]=edge(aggregate.name);

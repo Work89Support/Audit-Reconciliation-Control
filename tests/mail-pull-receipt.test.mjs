@@ -34,9 +34,10 @@ for(const path of [null,process.env.MAIL_PULL_LIVE_BEFORE].filter((x,i)=>i===0||
  const before=path?JSON.parse(fs.readFileSync(path)):structuredClone(template),after=patchMailPullReceipts(before);
  assert.deepEqual(patchMailPullReceipts(after),after,'Patch is replay-safe');assert.deepEqual(after.settings,before.settings,'Published schedule/settings stay unchanged');
  const live=after.nodes.find(n=>n.name==='ส่งเมลย้อนหลังเข้า Workflow Live');assert.equal(live.alwaysOutputData,true);assert.equal(live.onError,'continueRegularOutput');
- const lookup=after.nodes.find(n=>n.name===lookupName);assert.equal(lookup.parameters.method||'GET','GET');assert.equal(lookup.alwaysOutputData,true);
+ const lookup=after.nodes.find(n=>n.name===lookupName);assert.equal(lookup.parameters.method||'GET','GET');assert.equal(lookup.alwaysOutputData,true);assert.equal(lookup.executeOnce,true,'A bounded all-message lookup must run once, not once per child output item');
+ const withoutOnce=structuredClone(after);delete withoutOnce.nodes.find(n=>n.name===lookupName).executeOnce;assert.equal(patchMailPullReceipts(withoutOnce).nodes.find(n=>n.name===lookupName).executeOnce,true,'Existing receipt patch gains the execution-cardinality guard');
  assert.equal(after.connections[live.name].main[0][0].node,lookupName);assert.equal(after.connections[lookupName].main[0][0].node,'สรุปผลนำเข้า');
- for(const old of before.nodes)if(!['ส่งเมลย้อนหลังเข้า Workflow Live','สรุปผลนำเข้า','บันทึกใบรับผลดึง'].includes(old.name))assert.deepEqual(after.nodes.find(n=>n.name===old.name),old);
+ for(const old of before.nodes)if(!['ส่งเมลย้อนหลังเข้า Workflow Live','สรุปผลนำเข้า','บันทึกใบรับผลดึง',lookupName].includes(old.name))assert.deepEqual(after.nodes.find(n=>n.name===old.name),old);
  const body=after.nodes.find(n=>n.name==='บันทึกใบรับผลดึง').parameters.jsonBody;const json=vm.runInNewContext(body.replace(/^={{\s*|\s*}}$/g,''),{$json:emptyChild});const finish=JSON.parse(json);assert.equal(finish.p_id,request.id);assert.equal(finish.p_found,5);assert.equal(finish.p_imported,5);assert.equal(finish.p_error,null);
  const error=mailPullReceipt(request,candidates,batches.slice(1));const failed=JSON.parse(vm.runInNewContext(body.replace(/^={{\s*|\s*}}$/g,''),{$json:error}));assert.equal(failed.p_status,'error');assert(failed.p_error);
  assert.doesNotMatch(JSON.stringify(after),/daily_recon_jobs|recon_runs|exceptions|manual_primary|close.*case|approve/i,'The mail receipt workflow has no reconciliation or case-writing path');
