@@ -490,11 +490,17 @@ const Formats = (() => {
     const userColumn = orderWithdraw ? 'orderId' : provider === 'AUTOPEER' ? 'Username' : 'payer_username';
     const t = stamp(valExact(f, r, timeColumn)), amount = num(valExact(f, r, amountColumn));
     const identity = orderWithdraw ? valExact(f, r, userColumn) : ambUser(valExact(f, r, userColumn));
-    if (!t?.hasTime || !(amount > 0) || !identity) throw new Error(`3NF PM แถว ${i+1}: ต้องมี ${userColumn}, ${amountColumn}, ${timeColumn} ที่ถูกต้อง`);
+    // A SUCCESS deposit without a customer user remains a financial row for
+    // review. Keep its amount/time/source row; never borrow the merchant user
+    // or order ID. Other missing fields and missing headers still fail closed.
+    const missingDepositUser = provider === 'ASKMEPAY' && fileDir === 'deposit'
+      && !identity && Object.prototype.hasOwnProperty.call(f.idx, norm(userColumn));
+    if (!t?.hasTime || !(amount > 0) || (!identity && !missingDepositUser)) throw new Error(`3NF PM แถว ${i+1}: ต้องมี ${userColumn}, ${amountColumn}, ${timeColumn} ที่ถูกต้อง`);
     return {rowNo:i+1,source:'stm',formatCode:'pm_provider',company:'3NF',subco:'3NF',
       account:provider,channel:provider,isPmChannel:true,bank:'',direction:fileDir,
       date:t.date,sec:t.sec,amount:Math.round(amount*100)/100,memberCode:orderWithdraw?'':identity,
       ...(orderWithdraw?{providerOrderId:identity}:{}),
+      ...(missingDepositUser?{sourceReview:{code:'identity_missing',field:'payer_username',message:'ไม่มี payer_username ของลูกค้า — เก็บรายการไว้ตรวจ ไม่เดายูส'}}:{}),
       status:'success',timeColumn,amountColumn,memberColumn:userColumn,minutePrecision:!t.secPrecision,
       ref:orderWithdraw?identity:valExact(f,r,provider==='AUTOPEER'?'Ref':'order_id'),raw:r.join(' | ')};
   }
