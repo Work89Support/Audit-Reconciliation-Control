@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {patchMc8CatpayCode,withoutMc8Catpay} from './patch-mc8-catpay.mjs';
 import {withoutMr9Catpay,patchMr9CatpayCode} from './patch-mr9-catpay.mjs';
 export const catpayWithdrawPolicy = `      const catpayWithdrawal = subco === "3XB" && provider === "CATPAY" && dir === "withdraw";
       if (catpayWithdrawal && status !== "successed") {
@@ -9,6 +10,7 @@ export const catpayWithdrawPolicy = `      const catpayWithdrawal = subco === "3
       }
 `;
 export function patchCatpayWithdrawCode(code) {
+ if(code.includes('mc8_catpay_v1'))return patchMc8CatpayCode(patchCatpayWithdrawCode(withoutMc8Catpay(code)));
   if(code.includes('// mr9_catpay_v1:'))return patchMr9CatpayCode(patchCatpayWithdrawCode(withoutMr9Catpay(code)));
   if (code.includes('const catpayWithdrawal =')) {
     assert.ok(code.includes(catpayWithdrawPolicy), 'CATPAY withdrawal policy drifted');

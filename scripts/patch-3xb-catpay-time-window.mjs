@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {patchMc8CatpayCode,withoutMc8Catpay} from './patch-mc8-catpay.mjs';
 import {withoutMr9Catpay,patchMr9CatpayCode} from './patch-mr9-catpay.mjs';
 const patches = [
   [
@@ -26,6 +27,7 @@ const patches = [
   ]
 ];
 export function patchCatpayTimeWindowCode(code) {
+  if(code.includes('mc8_catpay_v1'))return patchMc8CatpayCode(patchCatpayTimeWindowCode(withoutMc8Catpay(code)));
   if(code.includes('// mr9_catpay_v1:'))return patchMr9CatpayCode(patchCatpayTimeWindowCode(withoutMr9Catpay(code)));
   for (const [before, after] of patches) {
     // New AMB diagnostics share the existing exception field; retain both

@@ -8,8 +8,8 @@ import {kbankPdfCoverageGuard} from './kbank-pdf-coverage.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (name) => readFile(path.join(root, name), "utf8");
-const WORKER_VERSION = "1.9.120-mr9-catpay";
-const PARSER_VERSION = "1.9.120-mr9-catpay";
+const WORKER_VERSION = "1.9.121-mc8-catpay";
+const PARSER_VERSION = "1.9.121-mc8-catpay";
 const [formats, rules, registry, engine, pdfOriginal, tmnVisualReview, reviewedPdfRecovery] = await Promise.all([
   read("formats.js"),
   read("rules.js"),
