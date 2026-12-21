@@ -1,6 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const app=fs.readFileSync('app.js','utf8'),primary=fs.readFileSync('manual-primary.js','utf8');
-assert.match(primary,/const saved=await opts.accept[\s\S]*?await opts.onAccepted\?\.\(saved\)/);
+assert.match(primary,/const saved=await \(p.retain_waiting_without_cases\?opts.acceptWaiting:opts.accept\)[\s\S]*?await opts.onAccepted\?\.\(saved\)/);
 assert.match(app,/accept:Sb.acceptManualPrimaryWithCases,withCases:true/);
 assert.match(app,/onAccepted:async value=>[\s\S]*?if\(onPrimaryReady\)await onPrimaryReady\(\)/);
 assert.match(fs.readFileSync('mc8-live-sheets.js','utf8'),/onPrimaryReady:\(\)=>load\(\{preserveView:true\}\)/);

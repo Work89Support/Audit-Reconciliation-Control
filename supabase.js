@@ -1084,6 +1084,8 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
   const manualPrimaryPreview=id=>json('/rest/v1/rpc/manual_primary_preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({p_id:id}),timeoutMs:45000});
   const acceptManualPrimary=body=>json('/rest/v1/rpc/accept_manual_primary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeoutMs:45000});
   const acceptManualPrimaryWithCases=body=>json('/rest/v1/rpc/accept_manual_primary_with_cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeoutMs:45000});
+  const manualPrimaryWaitingPreview=id=>json('/rest/v1/rpc/manual_primary_waiting_preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({p_id:id}),timeoutMs:45000});
+  const acceptManualPrimaryWaitingRetained=body=>json('/rest/v1/rpc/accept_manual_primary_waiting_retained',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeoutMs:120000});
   async function readManualPrimary(company,date){
     let v;
     try{v=await rpc('read_manual_primary',{p_company:company,p_date:date});}
@@ -1925,7 +1927,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     pendingCaseClosures,caseClosureRequest,caseClosureHistory,pendingDocumentClosurePreview,submitCaseClosure,submitProcessErrorCase,decideCaseClosure,decideProcessErrorCase,approveOwnDocumentClosure,companyCaseSlas,saveCompanyCaseSla,
     companyHubResults,
     mailSources,mailPullRequests,registerMailSource,requestMailPull,
-    requestAccountRecheck,listAccountRechecks,accountRecheckDetail,confirmAccountRecheck,manualPrimaryPreview,acceptManualPrimary,acceptManualPrimaryWithCases,readManualPrimary,manualPrimaryCasesPreview,activateManualPrimaryCases,
+    requestAccountRecheck,listAccountRechecks,accountRecheckDetail,confirmAccountRecheck,manualPrimaryPreview,manualPrimaryWaitingPreview,acceptManualPrimary,acceptManualPrimaryWithCases,acceptManualPrimaryWaitingRetained,readManualPrimary,manualPrimaryCasesPreview,activateManualPrimaryCases,
     auditSourceArchiveManifest,
     auditSourceArchiveValidate,
     fileRunManagement,effectiveAuditFiles,sourceRevisionHistory,sourceExclusionPreview,setSourceExcluded,sourceWorkspace,setAuditRunHold,correctAuditSource,recordAuditSourceReparse,

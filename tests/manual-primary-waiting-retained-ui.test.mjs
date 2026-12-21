@@ -1,0 +1,48 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {Window}=await import(process.argv[2]);
+const window=new Window();
+window.AccountRecheck={confirmationReasons:[['reviewed','Reviewed original evidence']],confirmationReason:()=> 'Reviewed original evidence and retained waiting rows'};
+window.AuditDisplay={dateTime:v=>v||''};
+window.eval(fs.readFileSync('manual-primary.js','utf8'));
+const primary=window.ManualPrimary;
+const base={company:'MR9',date:'2026-12-20',account:'ALL',direction:'all',file_count:11,allowed:true,token:'original',before:{},after:{matched:836,exception_count:36},raw_exception_count:10,actionable_exception_count:10,waiting_bo_count:26};
+const retained={...base,token:'retained-option',retain_waiting_without_cases:true,waiting_retained_count:26,after:{...base.after,exception_count:10}};
+let legacyWrites=0,retainedWrites=0,savedBody,stale=false;
+const options={actor:()=> 'admin',role:()=> 'admin',withCases:true,preview:async()=>base,waitingPreview:async()=>stale?{...retained,token:'changed'}:retained,
+ accept:async()=>{legacyWrites++;},acceptWaiting:async body=>{savedBody=body;retainedWrites++;return {case_set:{case_count:10,waiting_retained_count:26}};}};
+let d=await primary.open('synthetic-report',options);
+const choice=d.querySelector('[data-retain-waiting]');
+assert.equal(choice.checked,false,'existing acceptance is unchanged by default');
+d.querySelector('[data-reviewed]').checked=true;
+choice.checked=true;await choice.onchange();
+assert.equal(d.querySelector('[data-reviewed]').checked,false,'policy change requires fresh review');
+assert.equal(d.querySelector('.primary-comparison tbody tr:last-child td:last-child').textContent,'10');
+assert.match(d.querySelector('[data-count-breakdown]').textContent,/26.*ยังไม่สร้างเคส/);
+assert.equal(legacyWrites+retainedWrites,0,'changing option is read-only');
+choice.checked=false;await choice.onchange();assert.match(d.querySelector('[data-count-breakdown]').textContent,/ชุดเคส 36/);
+choice.checked=true;await choice.onchange();
+d.querySelector('[data-reviewed]').checked=true;d.querySelector('[data-reason]').value='reviewed';
+const pending=d.querySelector('[data-next]').onclick();await new Promise(setImmediate);
+assert.match(d.querySelector('.manual-final-inline-confirm').textContent,/10 รายการ.*26 รายการรอ STM โดยยังไม่สร้างเคส/);
+assert.equal(retainedWrites,0);
+d.querySelector('[data-accept]').click();await pending;
+assert.equal(legacyWrites,0);assert.equal(retainedWrites,1);assert.equal(savedBody.p_token,'retained-option');assert.equal(savedBody.p_reviewed,true);
+d=await primary.open('synthetic-report',options);d.querySelector('[data-retain-waiting]').checked=true;await d.querySelector('[data-retain-waiting]').onchange();
+d.querySelector('[data-reviewed]').checked=true;stale=true;await d.querySelector('[data-next]').onclick();
+assert.match(d.querySelector('[data-error]').textContent,/เปลี่ยน/);assert.equal(retainedWrites,1);d.querySelector('[data-cancel]').click();
+// Accepted web and workbook views keep every waiting source, with blank STM
+// and no case action, while the actionable case count remains ten.
+const live=require('../mc8-live-sheets.js'),schema=require('../mc8-sheet-schema.js');
+const waiting=Array.from({length:26},(_,i)=>({company:'MR9',account:'SCB TEST',direction:'ฝาก',systemAmount:50,bankAmount:null,boDate:'2026-12-20',boTime:'23:01:00',boSource:{fileId:'00000000-0000-4000-8000-000000000001',row:i+1}}));
+const version={id:'synthetic-primary',company:'MR9',business_date:'2026-12-20',retain_waiting_without_cases:true,case_set:{case_count:10,waiting_retained_count:26},report:{matched:836,exceptions:Array.from({length:10},()=>({})),summary:{waiting_bo:waiting}}};
+const unchanged=JSON.stringify(version),run=primary.run(version);assert.equal(run.exception_count,10);assert.deepEqual(run.summary.waiting_bo,waiting);
+const rows=live.rowsOf({run,cases:[]},'MR9');assert.equal(rows.length,26);assert.ok(rows.every(r=>r.waiting&&!r.case&&r.pmAmount===null&&!live.canOpenRealCase(r)));
+const exportSheets=live.buildAuditExportSheets(rows,'MR9','2026-12-20',true,schema);
+const detail=exportSheets.find(s=>s.name==='SCB TEST');assert.equal(detail.rows.length,26);assert.ok(detail.rowTones.every(t=>t==='warning'));
+assert.match(primary.noticeInfo(version),/10 เคส.*26 รายการรอ STM โดยยังไม่สร้างเคส/);
+assert.equal(JSON.stringify(version),unchanged);assert.equal(primary.run({...version,retain_waiting_without_cases:false}).exception_count,36,'legacy count is unchanged');
+console.log('PASS retained waiting UI: explicit read-only option, 10/26 confirmation, correct RPC/token, stale guard; web and Excel retain all 26 without case actions');
+await window.happyDOM.close();
