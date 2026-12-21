@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
+import {withoutMc8Catpay} from './patch-mc8-catpay.mjs';
 export const policyChanges=[
  ['const mr9MonopayWithdrawal =', '// mr9_catpay_v1: MR9 shares the reviewed CATPAY fields and status policy.\n      const mr9MonopayWithdrawal ='],
  ['const threeXbCatpayWithdrawal = provider === "CATPAY" && dir === "withdraw"\n        && normalizeCompany((meta && meta.subco) || company) === "3XB";', 'const threeXbCatpayWithdrawal = provider === "CATPAY" && dir === "withdraw"\n        && ["3XB", "MR9"].includes(normalizeCompany((meta && meta.subco) || company));'],
@@ -18,8 +19,9 @@ export const policyChanges=[
  ['...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"', '...(newProviderOf(m.s) === "CATPAY" && ["3XB", "MR9"].includes(auditCompanyOf(m.s))'],
  ['// สองบัญชีใหม่นี้เปิดเฉพาะ 3XB ตามกฎฝาก/ถอนที่ผู้ใช้ยืนยัน', '// mr9_catpay_v1: CATPAY also uses the same reviewed rules for MR9.\n  for (const direction of ["D", "W"]) ACCOUNTS.push({subco:"MR9",provider:"CATPAY",bank:"",account:"",accountRaw:"",name:"",type:"PM",channel:"CATPAY",source:"pm",file:`MR9_PM_CATPAY_${direction}_ว-ด-ป.csv`,note:"CATPAY (P2P) · MR9"});\n  // สองบัญชีใหม่นี้เปิดเฉพาะ 3XB ตามกฎฝาก/ถอนที่ผู้ใช้ยืนยัน'],
 ];
-export function withoutMr9Catpay(code){const alias=code.includes('const localPayEnabled =');if(alias)code=code.replaceAll('localPayEnabled','threeXbOnlyProvider');for(const [a,b] of [...policyChanges].reverse())code=code.replace(b,a);return alias?code.replaceAll('threeXbOnlyProvider','localPayEnabled'):code;}
+export function withoutMr9Catpay(code){code=withoutMc8Catpay(code);const alias=code.includes('const localPayEnabled =');if(alias)code=code.replaceAll('localPayEnabled','threeXbOnlyProvider');for(const [a,b] of [...policyChanges].reverse())code=code.replace(b,a);return alias?code.replaceAll('threeXbOnlyProvider','localPayEnabled'):code;}
 export function patchMr9CatpayCode(code){
+ if(code.includes('mc8_catpay_v1')){const prior=withoutMc8Catpay(code);assert.equal(patchMr9CatpayCode(prior),prior,'Preserve the MR9 rule beneath the MC8 extension');return code;}
  const alias=code.includes('const localPayEnabled =');if(alias){assert.equal(code.split('localPayEnabled').length-1,3,'Provider alias drifted');code=code.replaceAll('localPayEnabled','threeXbOnlyProvider');}
  const relevant=policyChanges.filter(([a,b])=>code.includes(a)||code.includes(b));
  const expected=(code.includes('const Formats =')?7:0)+(code.includes('const Engine =')?6:0)+(code.includes('const Registry =')?1:0);

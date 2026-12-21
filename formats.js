@@ -408,7 +408,7 @@ const Formats = (() => {
       || (hasPmHeader("วันเวลาอัพเดต") && hasPmHeader("ค่าธรรมเนียม"))
       ? "withdraw"
       : hasPmHeader("โอนจริง", "จำนวนที่ได้รับ", "สร้างฝาก", "user ที่ฝาก") ? "deposit" : null;
-    const pmMeta = { dir: fileDir || inferredPmDir, provider: pmProviderOf(fileName), subco: subcoOf(fileName, f.title) };
+    const pmMeta = { dir: fileDir || inferredPmDir, provider: pmProviderOf(fileName), subco: subcoOf(fileName, f.title), businessDate };
     if (f.spec.code === "pm_provider" && pmMeta.subco) out.company = pmMeta.subco;
 
     for (let i = f.headerIdx + 1; i < rows.length; i++) {
@@ -696,12 +696,13 @@ const Formats = (() => {
       // These withdrawal exports may wrap the BO transaction code as ="...".
       // Unwrap only that exact text envelope; retain raw cells and leading zeros.
       // mr9_catpay_v1: MR9 shares the reviewed CATPAY fields and status policy.
+      // mc8_catpay_v1: MC8 starts on business date 2026-12-21; old results stay untouched.
       const mr9MonopayWithdrawal = provider === "MONOPAY" && dir === "withdraw"
         && normalizeCompany((meta && meta.subco) || company) === "MR9";
       const threeXbJinlipayWithdrawal = provider === "JINLIPAY" && dir === "withdraw"
         && normalizeCompany((meta && meta.subco) || company) === "3XB";
       const threeXbCatpayWithdrawal = provider === "CATPAY" && dir === "withdraw"
-        && ["3XB", "MR9"].includes(normalizeCompany((meta && meta.subco) || company));
+        && ["3XB", "MR9", "MC8"].includes(normalizeCompany((meta && meta.subco) || company));
       const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal || threeXbCatpayWithdrawal
         ? String(transactionId).trim().replace(/^="([\s\S]*)"$/, "$1")
         : provider === "CELOX"
@@ -714,13 +715,17 @@ const Formats = (() => {
       }
       const xbProviders = ["AUTOPEER", "AZPAY", "COREPAY", "CYBERPLUS", "12PAY", "MYPAY"];
       const threeXbOnlyProvider = subco === "3XB" && ["LOCALPAY", "CELOX", "CATPAY", "JINLIPAY"].includes(provider)
-        || subco === "MR9" && provider === "CATPAY";
+        || ["MR9", "MC8"].includes(subco) && provider === "CATPAY";
       const mr9OnlyProvider = subco === "MR9" && provider === "MONOPAY";
       const threeXbStrictProvider = subco === "3XB" && ["CATPAY", "JINLIPAY"].includes(provider)
-        || subco === "MR9" && provider === "CATPAY";
+        || ["MR9", "MC8"].includes(subco) && provider === "CATPAY";
       const strictProviderFields = mr9OnlyProvider || threeXbStrictProvider;
+      if (subco === "MC8" && provider === "CATPAY") {
+        const day = meta?.businessDate || stamp(valExact(f, r, dir === "deposit" ? "paymentTime" : "updateTime"))?.date;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || "")) || day < "2026-12-21") throw new Error("MC8 CATPAY เริ่มใช้งานตั้งแต่วันที่ข้อมูล 2026-12-21 — ไม่ประเมินผลเดิมซ้ำ");
+      }
       if (["CATPAY", "JINLIPAY"].includes(provider) && !threeXbStrictProvider) {
-        throw new Error(`${provider}: ยังไม่เปิดใช้สำหรับ ${subco || "บริษัทที่ไม่ระบุ"} — รองรับเฉพาะ 3XB และ CATPAY ของ MR9`);
+        throw new Error(`${provider}: ยังไม่เปิดใช้สำหรับ ${subco || "บริษัทที่ไม่ระบุ"} — รองรับเฉพาะ 3XB และ CATPAY ของ MR9/MC8`);
       }
       if (XB_COMPANIES.has(subco) && !xbProviders.includes(provider) && !threeXbOnlyProvider && !mr9OnlyProvider) {
         return drop(provider === "QPAY"
@@ -733,11 +738,11 @@ const Formats = (() => {
       const jinlipayWithdrawal = subco === "3XB" && provider === "JINLIPAY" && dir === "withdraw";
       // 3XB CATPAY deposits settle only with the provider's successed status.
       // Keep other providers and CATPAY withdrawals on their existing policy.
-      const threeXbCatpayDeposit = ["3XB", "MR9"].includes(subco) && provider === "CATPAY" && dir === "deposit";
+      const threeXbCatpayDeposit = ["3XB", "MR9", "MC8"].includes(subco) && provider === "CATPAY" && dir === "deposit";
       if (threeXbCatpayDeposit && status !== "successed") {
         return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ฝากรับเฉพาะ successed"), null;
       }
-      const catpayWithdrawal = ["3XB", "MR9"].includes(subco) && provider === "CATPAY" && dir === "withdraw";
+      const catpayWithdrawal = ["3XB", "MR9", "MC8"].includes(subco) && provider === "CATPAY" && dir === "withdraw";
       if (catpayWithdrawal && status !== "successed") {
         return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ถอนรับเฉพาะ successed"), null;
       }
