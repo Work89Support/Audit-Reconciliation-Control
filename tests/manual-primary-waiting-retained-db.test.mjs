@@ -1,0 +1,71 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const {PGlite}=await import(process.argv[2]);
+const baseline=fs.readFileSync('tests/all-company-primary-handoff-db.test.mjs','utf8');
+const setup=baseline.slice(baseline.indexOf('const db='),baseline.indexOf('const companies='));
+const {db,id}=await new (Object.getPrototypeOf(async function(){}).constructor)('PGlite','fs',setup+';return {db,id};')(PGlite,fs);
+for(const name of ['20261017_primary_bo_timing_projection.sql','20261017_primary_count_breakdown.sql','20261017_primary_projection_bounded_payload.sql','20261018_primary_waiting_bo_timing_projection.sql','20261219_3nf_threshold_source_count.sql'])await db.exec(fs.readFileSync('supabase/'+name,'utf8'));
+// The same complete source-reuse guard used by the installed activation path.
+const reuseSetup=fs.readFileSync('tests/manual-primary-reuse-db.test.mjs','utf8');
+await new (Object.getPrototypeOf(async function(){}).constructor)('db','fs',reuseSetup.slice(reuseSetup.indexOf('await db.exec(`alter table'),reuseSetup.indexOf('const read=')).replace('create function manual_primary_report_projection(j jsonb) returns jsonb language sql immutable as $$select j$$;',''))(db,fs);
+await db.exec('grant select on audit_log,account_recheck_jobs to authenticated');
+const migration=fs.readFileSync('supabase/20261221_manual_primary_waiting_retained.sql','utf8');
+await db.exec(migration);await db.exec(migration);
+const read=async(q,a=[])=>(await db.query(q,a)).rows;
+const actor=async n=>{await db.exec('reset role');await db.query("select set_config('test.actor',$1,false)",[id(n)]);await db.exec('set role authenticated');};
+const seed=async(company,n)=>{
+ const date='2026-12-20',request=id(n),bo=id(n+1),stm=id(n+2);
+ const pointer=(fileId,row)=>({fileId,row,date});
+ const files=[{id:bo,physical_source_file_id:bo,company,business_date:date,kind:'bo_main',checksum:'original-bo'},{id:stm,physical_source_file_id:stm,company,business_date:date,kind:'pm_statement',checksum:'original-pm'}];
+ const exception=i=>({company,business_date:date,account:'TEST-ACCOUNT',direction:'ฝาก',ex_type:i<7?'missing_stm':'missing_bo',system_amount:i<7?100:null,bank_amount:i<7?null:100,amount_diff:i<7?-100:100,risk_amount:100,customer_details:{source_rows:{bo:i<7?pointer(bo,837+i):null,stm:i<7?null:pointer(stm,837+i-7)}}});
+ const report={quality:'passed',company,date,account:'ALL',direction:'all',bo_count:869,stm_count:839,matched:836,match_evidence:Array.from({length:836},(_,i)=>({bo:pointer(bo,i+1),stm:pointer(stm,i+1),amount:100})),exceptions:Array.from({length:10},(_,i)=>exception(i)),summary:{waiting_bo:Array.from({length:26},(_,i)=>({company,account:'WAIT-ACCOUNT',direction:'deposit',systemAmount:50,bankAmount:null,amountDiff:0,riskAmount:0,boDate:date,boTime:'23:01:00',boSource:pointer(bo,844+i)}))}};
+ await db.query('insert into test_manifest values($1,$2)',[company,JSON.stringify(files)]);
+ await db.query("insert into daily_recon_jobs(id,company,business_date,status,last_run_id) values($1,$2,$3,'waiting_files',null)",[id(n+3),company,date]);
+ await db.query("insert into account_recheck_jobs values($1,$2,$3,'ALL','all','account','confirmed',4,null,$4,$5,$6)",[request,company,date,JSON.stringify({effective_files:files}),[bo,stm],JSON.stringify(report)]);
+ return {company,request,report,files};
+};
+const s=await seed('MR9',100),other=await seed('3XB',200);
+const closed=id(300);
+await db.query("insert into exceptions(id,code,company,business_date,account,direction,status,system_amount,bank_amount,customer_details) values($1,'closed-original','MR9','2026-12-20','TEST-ACCOUNT','ฝาก','closed',100,null,$2)",[closed,JSON.stringify(s.report.exceptions[0].customer_details)]);
+const immutable=async()=>JSON.stringify(await read('select (select jsonb_agg(to_jsonb(j) order by id) from daily_recon_jobs j) jobs,(select jsonb_agg(to_jsonb(q) order by id) from account_recheck_jobs q) rechecks,(select jsonb_agg(to_jsonb(m) order by company) from test_manifest m) files,(select to_jsonb(e) from exceptions e where id=$1) closed',[closed]));
+const before=await immutable();
+const preview=async s=>(await read('select manual_primary_waiting_preview($1) p',[s.request]))[0].p;
+const accept=async(s,p,reviewed=true)=>(await read("select accept_manual_primary_waiting_retained($1,$2,'Keep waiting evidence without opening cases; reviewed original source rows',$3) r",[s.request,p.token,reviewed]))[0].r;
+await actor(3);await assert.rejects(preview(s),/หัวหน้า/);
+await actor(4);await assert.rejects(preview(s),/หัวหน้า/);
+await actor(2);await assert.rejects(preview(s),/สิทธิ์/);
+await actor(1);
+const legacy=(await read('select manual_primary_preview($1) p',[s.request]))[0].p;
+assert.equal(legacy.after.exception_count,36);
+const p=await preview(s);assert.equal(p.allowed,true,JSON.stringify(p.problems));assert.equal(p.after.matched,836);assert.equal(p.after.exception_count,10);assert.equal(p.waiting_retained_count,26);assert.notEqual(p.token,legacy.token);
+await assert.rejects(accept(s,legacy),/รูปแบบ/);
+await assert.rejects(accept(s,p,false),/ทบทวน/);
+// Any changed file blocks acceptance, including the waiting rows' evidence.
+await db.exec('reset role');await db.query("update test_manifest set files=jsonb_set(files,'{0,checksum}','\"changed\"') where company='MR9'");await actor(1);
+await assert.rejects(accept(s,p),/รูปแบบ|เปลี่ยน/);
+await db.exec('reset role');await db.query("update test_manifest set files=$1 where company='MR9'",[JSON.stringify(s.files)]);await actor(1);
+const result=await accept(s,p);assert.equal(result.case_set.case_count,10);assert.equal(result.case_set.created,9);assert.equal(result.case_set.reused,1);assert.equal(result.case_set.waiting_retained_count,26);
+const version=(await read('select read_manual_primary($1,$2) v',['MR9','2026-12-20']))[0].v;
+assert.equal(version.retain_waiting_without_cases,true);assert.deepEqual(version.report,s.report,'report including all 26 rows remains complete');
+const cases=(await read('select read_manual_primary_case_set($1) c',[result.id]))[0].c;
+assert.equal(cases.case_count,10);assert.equal(cases.waiting_retained_count,26);assert.equal(cases.items.length,10);assert.ok(cases.items.every(x=>x.row_kind==='exception'));assert.ok(cases.items.some(x=>x.exception_id===closed));
+assert.equal((await read("select count(*)::integer n from exceptions where customer_details->>'waiting_source'='true'"))[0].n,0);
+const counts=async()=>JSON.stringify(await read('select (select count(*) from exceptions) cases,(select count(*) from manual_primary_results) versions,(select count(*) from manual_primary_case_items) links,(select count(*) from audit_log) audits'));
+const acceptedCounts=await counts();const replay=await accept(s,p);assert.equal(replay.case_set.replayed,true);assert.equal(replay.case_set.created,0);assert.equal(await counts(),acceptedCounts,'same-request retry is idempotent');
+// A legacy acceptance elsewhere continues to create its waiting cases.
+const op=(await read('select manual_primary_preview($1) p',[other.request]))[0].p;
+const ordinary=(await read("select accept_manual_primary_with_cases($1,$2,'Legacy confirmation retains its established semantics',true) r",[other.request,op.token]))[0].r;
+assert.equal(ordinary.case_set.case_count,36);
+const oldVersion=(await read('select read_manual_primary($1,$2) v',['3XB','2026-12-20']))[0].v;assert.equal(oldVersion.retain_waiting_without_cases,false);
+await assert.rejects(accept(other,await preview(other)),/รูปแบบเดิม/);
+assert.equal(await immutable(),before,'closed case, jobs, sources and original reports are unchanged');
+// Atomic rollback if a real finding cannot be materialized: no accepted version
+// may remain without its exact case set, even with retained waiting enabled.
+await db.exec('reset role');const bad=await seed('AT4',400);bad.report.exceptions[0].account=null;await db.query('update account_recheck_jobs set result=$1 where id=$2',[JSON.stringify(bad.report),bad.request]);await actor(1);
+await assert.rejects(accept(bad,await preview(bad)),/ขอบเขต/);
+assert.equal((await read('select count(*)::integer n from manual_primary_results where recheck_id=$1',[bad.request]))[0].n,0);
+await db.exec('reset role');
+assert.equal((await read("select has_function_privilege('anon','public.accept_manual_primary_waiting_retained(uuid,text,text,boolean)','EXECUTE') yes"))[0].yes,false);
+assert.equal((await read("select has_function_privilege('authenticated','public.manual_primary_cases_preview_before_waiting_retained(uuid)','EXECUTE') yes"))[0].yes,false);
+console.log('PASS retained waiting: 836 pairs, 10 cases, 26 report-only rows; exact closed-case reuse, unchanged sources, role/token guards, rollback, replay and legacy isolation');
+await db.close();

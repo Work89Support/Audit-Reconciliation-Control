@@ -1192,6 +1192,7 @@ function openAccountRecheck({company,date,accounts,fileIds=null,initialJobId=nul
     finalConfirmation:AccountRecheck.finalConfirmation,
     onPrimary:id=>ManualPrimary.open(id,{actor:()=>Sb.authUser()?.id,role:()=>state.role,
       preview:Sb.manualPrimaryPreview,accept:Sb.acceptManualPrimaryWithCases,withCases:true,
+      waitingPreview:Sb.manualPrimaryWaitingPreview,acceptWaiting:Sb.acceptManualPrimaryWaitingRetained,
       onAccepted:async value=>{
         toast(`ใช้ผลตรวจมือเป็นผลหลักและเตรียมเคสพร้อมดำเนินการแล้ว ${value?.case_set?.case_count??0} เคส`,'ok');
         dispose();closeModal();
