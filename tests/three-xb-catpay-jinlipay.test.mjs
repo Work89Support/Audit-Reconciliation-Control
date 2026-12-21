@@ -29,7 +29,7 @@ for(const [provider,label,aliases] of [
  for(const alias of aliases)for(const dir of ['D','W']) {
   assert.equal(Registry.matchFile(`3XB_PM_${alias}_${dir}_${date}.csv`).match?.provider,provider);
   assert.equal(Formats.canonicalPm(alias),provider);
-  assert.equal(Registry.matchFile(`MR9_PM_${alias}_${dir}_${date}.csv`).match,null);
+  assert.equal(Registry.matchFile(`MR9_PM_${alias}_${dir}_${date}.csv`).match?.provider||null,provider==='CATPAY'?'CATPAY':null);
  }
  assert.equal(Registry.matchFile(`3xbet_${provider}(P2P)_ฝาก.xlsx`).match?.provider,provider);
  const dep=parse().records[0],wd=parse({amount:400,transferredAmount:400},'W').records[0];
@@ -38,7 +38,7 @@ for(const [provider,label,aliases] of [
  for(const [field,dir] of [['paymentTime','D'],['realAmount','D'],['customerId','D'],['updateTime','W'],['transactionId','W'],['transferredAmount','W']])assert.throws(()=>parse({[field]:''},dir),new RegExp(provider));
  assert.throws(()=>parse({realAmount:'n/a'}),new RegExp(provider));
  assert.throws(()=>parse({paymentTime:'invalid'}),new RegExp(provider));
- for(const co of ['MR9','UR9','AT4','UFABET7M'])assert.throws(()=>parse({},'D',co),/เฉพาะ 3XB/);
+ for(const co of (provider==='CATPAY'?['UR9','AT4','UFABET7M']:['MR9','UR9','AT4','UFABET7M']))assert.throws(()=>parse({},'D',co),/เฉพาะ 3XB/);
  assert.equal(parse({status:'pending'}).records.length,0);
  assert.equal((await reconcile([dep,wd],[bo(dep),bo(wd,{rowNo:2})])).matched,2);
  for(const [s,patch] of [[dep,{memberCode:'wrong-user'}],[wd,{ref:'wrong-code'}],[dep,{sec:dep.sec+(provider==='CATPAY'?91:60)}],[wd,{sec:wd.sec+(provider==='CATPAY'?181:60)}],[dep,{date:'2026-11-27'}],[wd,{amount:399}],[dep,{account:'AUTOPEER',channel:'AUTOPEER'}],[wd,{company:'UR9'}]]) {

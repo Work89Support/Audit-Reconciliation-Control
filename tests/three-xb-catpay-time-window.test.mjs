@@ -82,6 +82,7 @@ const view=sheets.tableView(rows,'3XB',date,true,'all');
 assert(view.rows.some(r=>r.includes('APPROVED HISTORY')),'Approved resolution remains visible');
 assert(view.rows.some(r=>r.some(v=>String(v).includes('transferredAmount'))));
 assert.equal(JSON.stringify([legacy,open]),history,'Display and workbook do not mutate saved cases');
-assert.equal(sheets.catpayCaseExplanation({...open,company:'MR9'}),'');
+assert(sheets.catpayCaseExplanation({...open,company:'MR9'}).includes('transferredAmount'));
+assert.equal(sheets.catpayCaseExplanation({...open,company:'MC8'}),'');
 assert.throws(()=>patchCatpayTimeWindowCode('unknown engine'),/anchor drifted/);
 console.log('PASS CATPAY configured windows: browser and worker copies, boundaries, scope, identities, ambiguity, truthful diagnostics, preserved closed history and unresolved 900.');

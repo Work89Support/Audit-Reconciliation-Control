@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {withoutMr9Catpay,patchMr9CatpayCode} from './patch-mr9-catpay.mjs';
 const before = `      const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal`;
 const after = `      const threeXbCatpayWithdrawal = provider === "CATPAY" && dir === "withdraw"
         && normalizeCompany((meta && meta.subco) || company) === "3XB";
       const celoxTransactionId = mr9MonopayWithdrawal || threeXbJinlipayWithdrawal || threeXbCatpayWithdrawal`;
 export function patchCatpayWithdrawalRef(code) {
+  if(code.includes('// mr9_catpay_v1:'))return patchMr9CatpayCode(patchCatpayWithdrawalRef(withoutMr9Catpay(code)));
   if (code.includes('const threeXbCatpayWithdrawal =')) {
     assert.ok(code.includes(after), 'CATPAY reference policy drifted');
   } else {

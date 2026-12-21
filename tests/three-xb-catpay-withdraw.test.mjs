@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {withoutMr9Catpay} from '../scripts/patch-mr9-catpay.mjs';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {patchCatpayWithdrawCode,patchCatpayWithdrawWorkflow,catpayWithdrawPolicy} from '../scripts/patch-3xb-catpay-withdraw.mjs';
@@ -41,7 +42,7 @@ for(const code of copies){
   const twice=parse();twice.records.push({...twice.records[0],rowNo:3});assert.equal((await rec(twice.records,[bo()])).matched,0,'Physical repeats never consume the same BO twice');
   const dep=parse({},'D').records[0];assert.equal(dep.amount,321);assert.equal(dep.memberCode,'SYNTHETIC-USER');assert.equal(dep.timeColumn,'paymentTime');
   assert.equal(parse({provider:'jinlipay',status:'PARTIAL'},'W','JINLIPAY').records[0].amount,888,'JINLIPAY still accepts PARTIAL');
-  for(const co of ['MR9','AT4','SK8','UFABET7M'])assert.throws(()=>parse({},'W','CATPAY',co),/เฉพาะ 3XB/);
+  for(const co of ['AT4','SK8','UFABET7M'])assert.throws(()=>parse({},'W','CATPAY',co),/เฉพาะ 3XB/);
 }
 assert.equal(patchCatpayWithdrawCode(fs.readFileSync('formats.js','utf8')),fs.readFileSync('formats.js','utf8'));
 assert.equal(patchCatpayWithdrawalRef(fs.readFileSync('formats.js','utf8')),fs.readFileSync('formats.js','utf8'));
@@ -55,7 +56,7 @@ assert.equal(patchCatpayWithdrawalRef(patchedLegacy),patchedLegacy);
 assert.throws(()=>patchCatpayWithdrawCode('unrecognized parser'),/anchor drifted/);
 for(const path of ['n8n/audit-headless-worker.json','n8n/audit-round-worker.json','n8n/audit-account-recheck.json']){
   const w=JSON.parse(fs.readFileSync(path));assert.deepEqual(patchCatpayWithdrawWorkflow(w),w);
-  assert.equal(w.nodes.filter(n=>n.parameters?.jsCode?.includes(catpayWithdrawPolicy)).length,2);
+  assert.equal(w.nodes.filter(n=>n.parameters?.jsCode&&withoutMr9Catpay(n.parameters.jsCode).includes(catpayWithdrawPolicy)).length,2);
   assert.deepEqual(patchCatpayWithdrawalRefWorkflow(w),w);
 }
 if(exported)assert.deepEqual(patchCatpayWithdrawWorkflow(exported),exported);

@@ -559,7 +559,8 @@ const Engine = (() => {
     let xbProviderDuplicateRowsSuppressed = 0;
     stmRecords = stmRecords.filter((row) => {
       // สอง Provider ใหม่นี้เก็บแถวจริงทั้งหมด ให้กฎสามช่องตรวจความกำกวมก่อนจับคู่
-      if (auditCompanyOf(row) === "3XB" && ["CATPAY", "JINLIPAY"].includes(String(row.account || row.channel || "").toUpperCase())) return true;
+      if ((auditCompanyOf(row) === "3XB" && ["CATPAY", "JINLIPAY"].includes(String(row.account || row.channel || "").toUpperCase()))
+        || (auditCompanyOf(row) === "MR9" && String(row.account || row.channel || "").toUpperCase() === "CATPAY")) return true;
       const id = providerIdOf(row);
       if (!id) return true;
       const amount = Math.abs(Number(row && row.amount) || 0);
@@ -719,7 +720,8 @@ const Engine = (() => {
       const candidates = monopayByStatement.get(s) || [];
       return candidates.length === 1 && candidates[0] === b && monopayByBo.get(b) === 1;
     };
-    // 3XB CATPAY/JINLIPAY ต้องตรงครบสามช่อง ไม่ใช้ Sapan หรือยอดอย่างเดียวข้ามกฎ
+    // mr9_catpay_v1: CATPAY is enabled for 3XB and MR9; JINLIPAY stays 3XB-only.
+    // CATPAY/JINLIPAY ต้องตรงครบสามช่อง ไม่ใช้ Sapan หรือยอดอย่างเดียวข้ามกฎ
     const threeXbNewProviders = new Set(["CATPAY", "JINLIPAY"]);
     const newProviderOf = r => String(r.account || r.channel || "").toUpperCase();
     // CATPAY uses the configured deposit/withdrawal window, including minute
@@ -731,7 +733,8 @@ const Engine = (() => {
     const threeXbNewProviderFieldsMatch = (s, b) => {
       const provider = newProviderOf(s);
       if (!threeXbNewProviders.has(provider) || provider !== newProviderOf(b)
-        || auditCompanyOf(s) !== "3XB" || auditCompanyOf(b) !== "3XB"
+        || !(["3XB", "MR9"].includes(auditCompanyOf(s)) && (provider === "CATPAY" || auditCompanyOf(s) === "3XB"))
+        || auditCompanyOf(s) !== auditCompanyOf(b)
         || s.direction !== b.direction || !s.date || s.date !== b.date
         || !Number.isFinite(s.sec) || !Number.isFinite(b.sec)
         || (provider === "CATPAY"
@@ -762,7 +765,7 @@ const Engine = (() => {
     };
     const catpayReviewCheck = (s, b) => {
       const src = s || b;
-      if (newProviderOf(src) !== "CATPAY" || auditCompanyOf(src) !== "3XB") return null;
+      if (newProviderOf(src) !== "CATPAY" || !["3XB", "MR9"].includes(auditCompanyOf(src))) return null;
       const deposit = src.direction === "deposit", side = s ? "BO" : "PM";
       const identityField = deposit ? "customerId / User" : "transactionId / รหัส";
       const amountField = deposit ? "realAmount" : "transferredAmount";
@@ -774,7 +777,7 @@ const Engine = (() => {
         message: `CATPAY ${deposit ? "ฝาก" : "ถอน"}: ${reason}`,
       });
       const peers = (s ? boRecords : stmRecords).filter(other => newProviderOf(other) === "CATPAY"
-        && auditCompanyOf(other) === "3XB" && other.direction === src.direction);
+        && auditCompanyOf(other) === auditCompanyOf(src) && other.direction === src.direction);
       const sourceIdentity = deposit ? memberIdentityText(src.memberCode) : identityText(s ? src.transactionId : src.ref);
       if (!sourceIdentity) return result("identity_missing", `ไม่มี ${identityField} สำหรับตรวจคู่`);
       if (!peers.length) return result("counterpart_missing", `ไม่พบรายการฝั่ง ${side} ของบัญชีและประเภทนี้ — ยังเปรียบเทียบเวลาไม่ได้`);
@@ -2740,7 +2743,7 @@ const Engine = (() => {
       // Evidence only. This does not reserve transactions or authorize closure
       // across separately committed runs. A database uniqueness gate is required.
       matchEvidence: matched.map((m) => ({
-        ...(newProviderOf(m.s) === "CATPAY" && auditCompanyOf(m.s) === "3XB"
+        ...(newProviderOf(m.s) === "CATPAY" && ["3XB", "MR9"].includes(auditCompanyOf(m.s))
           ? { catpayTimeToleranceSec: catpayTimeTolerance(m.s.direction) } : {}),
         ...(m.ambMatch ? {ambMatched:true,ambPolicy:ambOrderWithdraw(m.s)?'3nf-amb-askmepay-withdraw-v1':m.s.isPmChannel?'3nf-amb-pm-3h-v2':'3nf-amb-bank-3h-v1',
           ...(ambOrderWithdraw(m.s)?{ambIdentityField:'orderId / THPAY Order ID',ambOrderId:m.s.providerOrderId}:{}),

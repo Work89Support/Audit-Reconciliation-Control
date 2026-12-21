@@ -2,12 +2,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {withoutMr9Catpay,patchMr9CatpayCode} from './patch-mr9-catpay.mjs';
 export const catpayWithdrawPolicy = `      const catpayWithdrawal = subco === "3XB" && provider === "CATPAY" && dir === "withdraw";
       if (catpayWithdrawal && status !== "successed") {
         return drop("รายการไม่สำเร็จ (PM: " + (status || "-") + ") — CATPAY ถอนรับเฉพาะ successed"), null;
       }
 `;
 export function patchCatpayWithdrawCode(code) {
+  if(code.includes('// mr9_catpay_v1:'))return patchMr9CatpayCode(patchCatpayWithdrawCode(withoutMr9Catpay(code)));
   if (code.includes('const catpayWithdrawal =')) {
     assert.ok(code.includes(catpayWithdrawPolicy), 'CATPAY withdrawal policy drifted');
     assert.ok(code.includes('(jinlipayWithdrawal || catpayWithdrawal) ? "transferredAmount"'));
