@@ -1395,6 +1395,12 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
       container.querySelector('#mc8-live-company').onchange=e=>{company=e.target.value;remembered.company=company;opts.onCompany?.(company);sheet='summary';pm='all';load();};
       const nextQueue=container.querySelector('#mc8-live-next-cases');if(nextQueue)nextQueue.onclick=async()=>{nextQueue.disabled=true;try{await opts.onNextCaseQueue({company,date});}catch(error){opts.onCaseError?.(error,null,company);}finally{if(document.body?.contains?.(nextQueue))nextQueue.disabled=false;}};
       container.querySelector('#mc8-live-load').onclick=()=>{const v=container.querySelector('#mc8-live-date').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){error='กรุณาเลือกวันที่';draw();return;}date=v;remembered.date=v;opts.onDate?.(date);load();};
+      const restorePrimary=container.querySelector('#mc8-restore-primary');if(restorePrimary)restorePrimary.onclick=async()=>{
+        restorePrimary.disabled=true;
+        try{await opts.onRestorePrimary(data.primaryUnavailable.id,()=>load({preserveView:true}));}
+        catch(e){error=e.message;draw();}
+        finally{if(restorePrimary.isConnected)restorePrimary.disabled=false;}
+      };
       const local=container.querySelector('#mc8-local-view');if(local)local.onclick=()=>{slots.delete(container);opts.onLocal?.();};
       if(!data?.run)return;
       if(opts.onRecheck&&data.complete){
@@ -1442,7 +1448,6 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
       const crossDayWarnings=(sheet==='summary'?all:shown).flatMap(row=>(row.relatedCrossDayWarnings||[]).map(alert=>({row,alert})));
       if(crossDayWarnings.length)container.insertAdjacentHTML('beforeend',`<section class="mc8-source-note" aria-label="คำเตือนข้ามวันที่ผูกกับรายการเดิม"><b>คำเตือนข้ามวัน ${crossDayWarnings.length} รายการผูกกับ BO เดิม — ไม่ใช่ธุรกรรมหรือยอด STM เพิ่ม</b><p>จัดกลุ่มเฉพาะการแสดงเว็บและ Excel · ผลหลักต้นฉบับ เคส และประวัติไม่เปลี่ยน</p>${crossDayWarnings.map(({row,alert})=>`<p>${esc(row.code)} · คำเตือน ${esc(displayedCaseCode(alert,company,date))} · ${esc(alert.detail||'')}${alert.id?` <button data-live-case="${esc(alert.id)}">ดูคำเตือนเดิม</button>`:''}</p>`).join('')}</section>`);
       const newSet=container.querySelector('#mc8-new-primary-cases');if(newSet)newSet.onclick=()=>opts.onNewCaseSet(data.primaryResult.id,()=>load({preserveView:true}));
-      const restorePrimary=container.querySelector('#mc8-restore-primary');if(restorePrimary)restorePrimary.onclick=()=>opts.onRestorePrimary(data.primaryUnavailable.id,()=>load({preserveView:true}));
       container.querySelectorAll('[data-live-case]').forEach(b=>b.onclick=async()=>{
         const row=all.find(r=>r.key===b.dataset.liveCase),liveCase=row?.case||all.flatMap(r=>[...(r.relatedAlerts||[]),...(r.relatedCrossDayWarnings||[])]).find(e=>e.id===b.dataset.liveCase)||(data?.caseHistory||[]).find(e=>e.id===b.dataset.liveCase);
         if(!liveCase?.id){opts.onCaseError?.(new Error('ไม่พบ UUID ของเคสจริง กรุณารีเฟรชข้อมูลแล้วลองใหม่'),null,company);return;}
