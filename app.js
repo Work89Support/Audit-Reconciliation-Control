@@ -2630,7 +2630,9 @@ async function loadDailyCompanySummary(force = false) {
   if (state.route === "daily-summary") render();
   try {
     const core = await Promise.allSettled([
-      Sb.batches({ from: date, to: date }),
+      // File details belong to the selected company/day. Keep the lightweight
+      // all-company result/checklist reads below for the overview table.
+      Sb.batches({ from: date, to: date, company, force }),
       // ดึงทุกบริษัทของวันที่เดียวกัน เพื่อให้ Audit Sheet ภาพรวมและรายงาน
       // บริษัทที่เลือกอ้างอิง snapshot เดียวกัน ไม่ขึ้น 0 บริษัททั้งที่มีผลจริง
       Sb.quality({ from: date, to: date, limit: 500 }),
@@ -2660,7 +2662,10 @@ async function loadDailyCompanySummary(force = false) {
         return loadDailyCompanySummary(true);
       }
     }
-    dailyCompanyState.batches = valueAt(0);
+    // A failed refresh must not erase the last verified file list for this
+    // same selection. The warning below still reports the failed read.
+    if (core[0].status === "fulfilled") dailyCompanyState.batches = valueAt(0);
+    else if (!sameSelection || !dailyCompanyState.batches) dailyCompanyState.batches = [];
     dailyCompanyState.quality = selectedQuality;
     dailyCompanyState.operations = valueAt(2).filter((row) => row.business_date === date);
     dailyCompanyState.checklist = valueAt(3);
