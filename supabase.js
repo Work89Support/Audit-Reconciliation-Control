@@ -930,7 +930,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
 
   const readOnlyCaseRpcs = new Set(['read_late_bbl_statement_evidence','get_my_access','account_review_hold_scopes','account_review_hold_for_case','account_review_hold_continuation_report','case_clarification_instructions','case_clarification_history',
     'read_manual_primary','read_manual_primary_saved','read_manual_primary_case_set','list_account_rechecks','audit_daily_checklist','audit_run_notices','audit_source_inbox_batches','audit_source_exclusion_states','audit_source_exclusion_preview','audit_source_workspace',
-    'audit_current_cases_scoped','audit_search_current_cases_scoped']);
+    'audit_current_case_counts_scoped','audit_current_cases_scoped','audit_search_current_cases_scoped']);
   const rpc = (name, body = {}) =>
     json(`/rest/v1/rpc/${name}`, {
       method: "POST",

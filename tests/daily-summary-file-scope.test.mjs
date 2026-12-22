@@ -45,4 +45,28 @@ assert.equal(dailyCompanyState.company,'MC8');assert.equal(dailyCompanyState.bat
 assert.equal(JSON.stringify(batch),sourceSnapshot,'Original metadata is unchanged');
 assert(calls.every(c=>Object.hasOwn(Sb,c.name)),'Only named read methods run');
 assert.doesNotMatch(loader,/Sb\.(?:post|patch|run|claim|queue|accept|confirm|markParsed|setAuditRunHold)\s*\(/,'No reconciliation or case mutation');
+
+// Exercise the real transport too: a concurrent case-count read must not
+// invalidate the in-flight file snapshot as if it were a business write.
+const saved=new Map([['audit-sb-session',JSON.stringify({access_token:'synthetic-token',refresh_token:'synthetic-refresh',expires_at:Date.now()/1000+3600,user:{id:'synthetic-actor'}})]]);
+const transportCalls=[];let releaseFiles;
+const fileWait=new Promise(r=>{releaseFiles=r;});
+const transport=vm.createContext({window:{APP_CONFIG:{}},Store:{data:{supabase:{url:'https://test.invalid',anonKey:'synthetic-public'}},persist(){}},
+ localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
+ AbortController,setTimeout,clearTimeout,Date,console,
+ fetch:async(url,opts)=>{transportCalls.push({url,opts});
+  if(url.endsWith('/audit_source_inbox_batches')){await fileWait;return new Response(JSON.stringify([batch]));}
+  if(url.endsWith('/audit_current_case_counts_scoped'))return new Response(JSON.stringify([{company:'MR9',business_date:date,total_count:3,open_count:3,resolved_count:0}]));
+  throw Error('Unexpected transport request '+url);
+ }});
+vm.runInContext(fs.readFileSync('supabase.js','utf8'),transport);const api=transport.window.Sb;await api.restore();
+const files=api.batches({from:date,to:date,company:'MR9'});
+const counts=api.currentCaseCounts({from:date,to:date,company:'MR9'});
+await counts;releaseFiles();const actualFiles=await files;
+assert.equal(actualFiles[0].source_files.length,8);
+const nTransport=transportCalls.length;await api.batches({from:date,to:date,company:'MR9'});
+assert.equal(transportCalls.length,nTransport,'Count read preserves the completed file snapshot');
+await api.batches({from:date,to:date,company:'MR9',force:true});
+assert.equal(transportCalls.length,nTransport+1,'Forced summary refresh bypasses the snapshot cache');
+assert(transportCalls.every(c=>/\/(audit_source_inbox_batches|audit_current_case_counts_scoped)$/.test(c.url)),'Only read RPCs, no business writes');
 console.log('PASS daily summary scoped file reads: 8 MR9 files, fresh forced read, retained list on failure, all-company result overview, race isolation and unchanged 815 matches/3 cases; read-only mocks');
