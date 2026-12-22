@@ -11,6 +11,24 @@ set required_groups='[["stm_pdf","pm_statement"],["bo_main","manual_credit","man
     updated_at=now()
 where company='MR9';
 
+-- Keep the production BO-first receipt check on clean installations too.
+-- Missing account evidence is represented by the worker's waiting rows,
+-- rather than a company-wide source-completeness hold. Other preflight
+-- warnings (parse errors, source/date/scope changes and holds) still apply.
+create or replace function public.mr9_bo_first_preflight_warnings(p_company text,p_result jsonb)
+returns jsonb language plpgsql immutable set search_path=public,pg_temp as $$
+declare coverage jsonb:=p_result#>'{summary,bo_first}';
+begin
+ if p_company<>'MR9' then return '[]'::jsonb;end if;
+ if jsonb_typeof(coverage) is distinct from 'object' then
+  return jsonb_build_array(jsonb_build_object('code','mr9_bo_first_receipt_missing',
+   'detail','MR9 ไม่มีใบรับรอง BO-first จากตัวประมวลผล ห้ามใช้ผลอัตโนมัติจนกว่าจะตรวจแหล่งข้อมูลครบ'));
+ end if;
+ return '[]'::jsonb;
+end $$;
+revoke all on function public.mr9_bo_first_preflight_warnings(text,jsonb) from public,anon,authenticated;
+grant execute on function public.mr9_bo_first_preflight_warnings(text,jsonb) to service_role;
+
 -- Preserve the installed exact-row materializer for every other company and
 -- prior MR9 date. New MR9 waiting evidence remains in the saved report and
 -- snapshot, without automatically becoming actual exception records.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const {PGlite}=await import(process.argv[2]);
 const db=new PGlite();
 const schema=fs.readFileSync('supabase/schema.sql','utf8');
-await db.exec(`create role anon;create role authenticated;
+await db.exec(`create role anon;create role authenticated;create role service_role;
 create table recon_runs(id uuid primary key);
 ${schema.match(/create table if not exists public\.recon_requirements \([\s\S]*?\n\);/)[0]}
 ${schema.match(/create table if not exists public\.daily_recon_jobs \([\s\S]*?\n\);/)[0]}
@@ -28,7 +28,13 @@ const job=async(date,company)=>(await db.query('select to_jsonb(refresh_daily_re
 assert.equal((await job('2026-12-21','MR9')).status,'waiting_files');
 const before=(await db.query("select jsonb_agg(to_jsonb(j)) value from daily_recon_jobs j")).rows[0].value;
 const patch=fs.readFileSync('supabase/20261222_mr9_pm_ready.sql','utf8');
+await db.exec(fs.readFileSync('supabase/20261021_mr9_statement_completeness_gate.sql','utf8').match(/create or replace function public\.mr9_bo_first_preflight_warnings\([\s\S]*?end \$\$;/)[0]);
+const partial={summary:{bo_first:{complete:false,missing:[{identity:'synthetic-bank',rows:1}]},waiting_bo:[{status:'waiting_source'}]}};
+assert.equal((await db.query("select mr9_bo_first_preflight_warnings('MR9',$1) v",[partial])).rows[0].v[0].code,'mr9_bo_first_source_missing');
 await db.exec(patch);await db.exec(patch);
+assert.deepEqual((await db.query("select mr9_bo_first_preflight_warnings('MR9',$1) v",[partial])).rows[0].v,[]);
+assert.equal((await db.query("select mr9_bo_first_preflight_warnings('MR9','{}') v")).rows[0].v[0].code,'mr9_bo_first_receipt_missing');
+assert.deepEqual((await db.query("select mr9_bo_first_preflight_warnings('MC8','{}') v")).rows[0].v,[]);
 assert.deepEqual((await db.query('select jsonb_agg(to_jsonb(j)) value from daily_recon_jobs j')).rows[0].value,before,'Migration does not requeue any job');
 const ready=await job('2026-12-21','MR9');assert.equal(ready.status,'ready');assert.deepEqual(ready.missing_groups,[]);assert.equal(ready.file_count,2);assert.equal(ready.parsed_count,2);
 assert.equal((await job('2026-12-21','MC8')).status,'waiting_files','Other company policy unchanged');
