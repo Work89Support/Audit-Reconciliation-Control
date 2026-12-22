@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {patchSourceCopySelection} from '../scripts/patch-source-copy-selection.mjs';
+const baseline=JSON.parse(fs.readFileSync('n8n/audit-headless-worker.json','utf8'));
+const patched=patchSourceCopySelection(baseline);
+assert.deepEqual(patchSourceCopySelection(patched),patched,'patch is idempotent');
+const code=patched.nodes.find(n=>n.name==='เลือกไฟล์ของบริษัท').parameters.jsCode;
+const choose=new Function('$','$input',code);
+const file=(id,created_at,parsed,etag,size=10,name='3NF_PM_AUTOPEER_W_test.xlsx')=>({id,created_at,parsed,file_name:name,kind:'pm_statement',company:'3NF',storage_object_etag:etag,storage_size_bytes:size});
+const old=file('old','2026-01-02T01:00:00Z',true,'empty',10);
+const fresh=file('fresh','2026-01-02T02:00:00Z',false,'new-rows',20);
+const selected=files=>choose(()=>({first:()=>({json:{company:'3NF',business_date:'2026-01-02'}})}),{all:()=>[{json:{company:'3NF',business_date:'2026-01-02',source_files:files}}]}).map(x=>x.json.file.id);
+assert.deepEqual(selected([old,fresh]),['fresh'],'different bytes must be parsed instead of falling back to old zero-row file');
+assert.deepEqual(selected([old,{...fresh,storage_object_etag:'empty',storage_size_bytes:10}]),['old'],'only byte-proven identical unparsed copies may reuse a healthy file');
+assert.deepEqual(selected([{...old,storage_object_etag:null},{...fresh,storage_object_etag:null,storage_size_bytes:10}]),['fresh'],'unknown byte identity fails open to parsing, never stale-name fallback');
+assert.deepEqual(selected([old,{...fresh,parsed:true}]),['fresh']);
+assert.deepEqual(selected([old,{...fresh,excluded:true}]),['old']);
+assert.deepEqual(selected([{...old,kind:'stm_pdf',file_name:'3NF_STM_BBL_test.pdf'},{...fresh,kind:'stm_pdf',file_name:'3NF_STM_BBL_test.pdf'}]),['fresh','old'],'BBL page preservation remains unchanged');
+const manual={nodes:[{name:'เลือกไฟล์ของบริษัท',parameters:{jsCode:'const selected=candidates; const out=selected.map(file=>file);'}}]};
+assert.deepEqual(patchSourceCopySelection(manual),manual,'explicit manual receipt selection stays intact');
+for(const n of baseline.nodes){if(n.name!=='เลือกไฟล์ของบริษัท')assert.deepEqual(patched.nodes.find(x=>x.name===n.name),n);}
+console.log('PASS source-copy selection: changed, identical, unknown, parsed, excluded and BBL copies; manual selection and other nodes unchanged.');

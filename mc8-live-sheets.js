@@ -1378,6 +1378,7 @@
         ${caseReceipt?`<p role="status">${esc(caseReceipt)}</p>`:''}
         ${data?.run&&holdLoading?'<p role="status">กำลังตรวจทะเบียนพักบัญชี…</p>':''}
         ${data?.run&&holdError?`<p role="alert">ยังโหลดเหตุผลพักบัญชีไม่ได้: ${esc(holdError)} · กรุณาโหลดใหม่ก่อนสรุปบัญชีที่พักตรวจ</p>`:''}
+        ${data?.primaryUnavailable?`<section class="primary-result-note"><strong>ผลหลักรันมือยังเก็บอยู่ ต้องตรวจสถานะก่อนแสดงผล</strong><p>${esc(data.primaryError)}</p>${opts.onRestorePrimary?'<button id="mc8-restore-primary">ตรวจคืนผลหลักเดิมที่ยืนยันแล้ว</button>':''}</section>`:''}
         ${lateError?`<p role="alert">ยังโหลดหลักฐาน BBL ภายหลังไม่ครบ: ${esc(lateError)} · ห้ามตีความช่องว่างเป็นยอดศูนย์ กรุณาโหลดใหม่ก่อนออก Excel</p>`:''}
         ${lateInfo.records.length?`<section class="mc8-summary mc8-note" role="status"><h3>ได้รับ BBL ภายหลังแล้ว</h3><p>แสดงหลักฐาน ${lateInfo.records.length} รายการ · ผูกกับเคสเดิมที่ปิดแล้ว ${all.filter(r=>r.lateBblResolved).length} รายการ · ยังไม่มีคู่ BO ที่ยืนยัน ${all.filter(r=>r.lateBblUnpaired).length} รายการ</p><p>ผลหลักเดิมคงเดิม · แถวที่ยังไม่มีคู่แสดงแยก ไม่ถือว่าจับคู่แล้ว และไม่สร้างเคสใหม่</p></section>`:''}
         ${waitingStatementPanel(waiting)}
@@ -1441,6 +1442,7 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
       const crossDayWarnings=(sheet==='summary'?all:shown).flatMap(row=>(row.relatedCrossDayWarnings||[]).map(alert=>({row,alert})));
       if(crossDayWarnings.length)container.insertAdjacentHTML('beforeend',`<section class="mc8-source-note" aria-label="คำเตือนข้ามวันที่ผูกกับรายการเดิม"><b>คำเตือนข้ามวัน ${crossDayWarnings.length} รายการผูกกับ BO เดิม — ไม่ใช่ธุรกรรมหรือยอด STM เพิ่ม</b><p>จัดกลุ่มเฉพาะการแสดงเว็บและ Excel · ผลหลักต้นฉบับ เคส และประวัติไม่เปลี่ยน</p>${crossDayWarnings.map(({row,alert})=>`<p>${esc(row.code)} · คำเตือน ${esc(displayedCaseCode(alert,company,date))} · ${esc(alert.detail||'')}${alert.id?` <button data-live-case="${esc(alert.id)}">ดูคำเตือนเดิม</button>`:''}</p>`).join('')}</section>`);
       const newSet=container.querySelector('#mc8-new-primary-cases');if(newSet)newSet.onclick=()=>opts.onNewCaseSet(data.primaryResult.id,()=>load({preserveView:true}));
+      const restorePrimary=container.querySelector('#mc8-restore-primary');if(restorePrimary)restorePrimary.onclick=()=>opts.onRestorePrimary(data.primaryUnavailable.id,()=>load({preserveView:true}));
       container.querySelectorAll('[data-live-case]').forEach(b=>b.onclick=async()=>{
         const row=all.find(r=>r.key===b.dataset.liveCase),liveCase=row?.case||all.flatMap(r=>[...(r.relatedAlerts||[]),...(r.relatedCrossDayWarnings||[])]).find(e=>e.id===b.dataset.liveCase)||(data?.caseHistory||[]).find(e=>e.id===b.dataset.liveCase);
         if(!liveCase?.id){opts.onCaseError?.(new Error('ไม่พบ UUID ของเคสจริง กรุณารีเฟรชข้อมูลแล้วลองใหม่'),null,company);return;}
