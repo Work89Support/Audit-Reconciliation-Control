@@ -10,4 +10,19 @@ role='audit_assistant';await assert.rejects(window.ManualPrimaryRecovery.open('s
 role='admin';const denied=await window.ManualPrimaryRecovery.open('synthetic',{...opts,preview:async()=>({...await opts.preview(),allowed:false,problems:['source changed']})});assert.equal(denied.querySelector('[data-recovery-reviewed]').disabled,true);await denied.querySelector('[data-recovery-save]').onclick();assert.equal(writes,1);
 const source=fs.readFileSync('supabase.js','utf8');assert.match(source,/primaryUnavailable:error\.manualPrimary/);assert.match(source,/error\.manualPrimary=primary/);
 assert.match(fs.readFileSync('mc8-live-sheets.js','utf8'),/opts\.onRestorePrimary\(data\.primaryUnavailable\.id/);
+// Exercise the actual empty-sheet mount: the recovery handler must be bound
+// before the normal no-run early return, not merely render a visible button.
+globalThis.document=window.document;await import('../mc8-live-sheets.js');
+const host=window.document.createElement('div');window.document.body.appendChild(host);let opened=0,refreshed;
+window.MC8LiveSheets.mount(host,{company:'3NF',date:'2026-01-02',signedIn:()=>true,
+ load:async()=>({run:null,cases:[],complete:false,primaryUnavailable:{id:'accepted-original'},primaryError:'head changed'}),
+ onRestorePrimary:async(id,reload)=>{assert.equal(id,'accepted-original');assert.equal(typeof reload,'function');opened++;refreshed=reload;}});
+await new Promise(r=>setImmediate(r));const recoveryButton=host.querySelector('#mc8-restore-primary');
+assert(recoveryButton);assert.equal(typeof recoveryButton.onclick,'function');await recoveryButton.onclick();assert.equal(opened,1);assert.equal(recoveryButton.disabled,false);assert.equal(writes,1,'opening recovery never submits it');
+await refreshed();assert.equal(typeof host.querySelector('#mc8-restore-primary').onclick,'function','reload preserves recovery on an unavailable result');
+window.MC8LiveSheets.mount(host,{company:'3NF',date:'2026-01-02',signedIn:()=>true,
+ load:async()=>({run:null,cases:[],complete:false,primaryUnavailable:{id:'accepted-original'},primaryError:'head changed'}),
+ onRestorePrimary:async()=>{throw Error('preview unavailable');}});
+await new Promise(r=>setImmediate(r));await host.querySelector('#mc8-restore-primary').onclick();assert.match(host.textContent,/preview unavailable/,'preview failure is visible on the empty sheet');
+delete globalThis.document;
 window.happyDOM.cancelAsync();delete globalThis.window;console.log('PASS primary recovery UI: explicit review, role gate, exact token, one write, no retry after uncertainty, preserved stale-primary explanation.');
