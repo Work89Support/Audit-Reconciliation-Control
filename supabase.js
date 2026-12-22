@@ -811,7 +811,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
   async function matchedEvidence(company, date) {
     if (!company || company === "ALL" || !date) throw new Error("เลือกบริษัทและวันที่ก่อน");
     const primary=await readManualPrimary(company,date);
-    if(primary?.stale)throw new Error(primary.message);
+    if(primary?.stale){const error=new Error(primary.review_reason||primary.message||'ผลหลักรันมืออ้างรอบเดิม ต้องตรวจสถานะก่อนแสดงผล');error.manualPrimary=primary;throw error;}
     if(primary)return ManualPrimary.run(primary);
     const jobs = await json(`/rest/v1/daily_recon_jobs?company=eq.${encodeURIComponent(company)}&business_date=eq.${encodeURIComponent(date)}&is_archived=eq.false&select=company,business_date,last_run_id,status,completed_at,error_count,bo_waiting_snapshot&limit=1`);
     const snapshot=jobs[0]?.error_count===0?jobs[0]?.bo_waiting_snapshot:null;
@@ -864,7 +864,11 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
   }
 
   async function reconciliationOverview(company, date) {
-    const run = await matchedEvidence(company, date);
+    let run;
+    try{run=await matchedEvidence(company,date);}catch(error){
+      if(error.manualPrimary)return {run:null,cases:[],complete:false,primaryUnavailable:error.manualPrimary,primaryError:error.message};
+      throw error;
+    }
     if (!run) return { run: null, cases: [], complete: true };
     const lateBblEvidence=readLateBblStatementEvidence(company,date,run);
     if(run.primaryResult){
@@ -929,7 +933,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
   }
 
   const readOnlyCaseRpcs = new Set(['read_late_bbl_statement_evidence','get_my_access','account_review_hold_scopes','account_review_hold_for_case','account_review_hold_continuation_report','case_clarification_instructions','case_clarification_history',
-    'read_manual_primary','read_manual_primary_saved','read_manual_primary_case_set','list_account_rechecks','audit_daily_checklist','audit_run_notices','audit_source_inbox_batches','audit_source_exclusion_states','audit_source_exclusion_preview','audit_source_workspace',
+    'read_manual_primary','read_manual_primary_saved','read_manual_primary_case_set','manual_primary_head_recovery_preview','list_account_rechecks','audit_daily_checklist','audit_run_notices','audit_source_inbox_batches','audit_source_exclusion_states','audit_source_exclusion_preview','audit_source_workspace',
     'audit_current_case_counts_scoped','audit_current_cases_scoped','audit_search_current_cases_scoped']);
   const rpc = (name, body = {}) =>
     json(`/rest/v1/rpc/${name}`, {
@@ -1099,6 +1103,8 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     return v;
   }
   const manualPrimaryCasesPreview=id=>json('/rest/v1/rpc/manual_primary_cases_preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({p_id:id}),timeoutMs:45000});
+  const manualPrimaryHeadRecoveryPreview=id=>rpc('manual_primary_head_recovery_preview',{p_id:id});
+  const restoreConfirmedManualPrimaryHead=body=>json('/rest/v1/rpc/restore_confirmed_manual_primary_head',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeoutMs:120000});
   const activateManualPrimaryCases=body=>json('/rest/v1/rpc/activate_manual_primary_cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),timeoutMs:45000});
   const auditSourceArchiveManifest=(company,date,includeEvidence)=>rpc('audit_source_archive_manifest',{p_company:company,p_date:date,p_include_evidence:!!includeEvidence});
   const auditSourceArchiveValidate=(company,date,includeEvidence,files)=>rpc('audit_source_archive_validate',{p_company:company,p_date:date,p_include_evidence:!!includeEvidence,p_files:files.map(f=>({id:f.id,storage_path:f.storage_path,file_name:f.file_name,checksum:f.checksum,size_bytes:f.size_bytes,object_version:f.object_version,object_etag:f.object_etag}))});
@@ -1927,7 +1933,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     pendingCaseClosures,caseClosureRequest,caseClosureHistory,pendingDocumentClosurePreview,submitCaseClosure,submitProcessErrorCase,decideCaseClosure,decideProcessErrorCase,approveOwnDocumentClosure,companyCaseSlas,saveCompanyCaseSla,
     companyHubResults,
     mailSources,mailPullRequests,registerMailSource,requestMailPull,
-    requestAccountRecheck,listAccountRechecks,accountRecheckDetail,confirmAccountRecheck,manualPrimaryPreview,manualPrimaryWaitingPreview,acceptManualPrimary,acceptManualPrimaryWithCases,acceptManualPrimaryWaitingRetained,readManualPrimary,manualPrimaryCasesPreview,activateManualPrimaryCases,
+    requestAccountRecheck,listAccountRechecks,accountRecheckDetail,confirmAccountRecheck,manualPrimaryPreview,manualPrimaryWaitingPreview,acceptManualPrimary,acceptManualPrimaryWithCases,acceptManualPrimaryWaitingRetained,readManualPrimary,manualPrimaryCasesPreview,activateManualPrimaryCases,manualPrimaryHeadRecoveryPreview,restoreConfirmedManualPrimaryHead,
     auditSourceArchiveManifest,
     auditSourceArchiveValidate,
     fileRunManagement,effectiveAuditFiles,sourceRevisionHistory,sourceExclusionPreview,setSourceExcluded,sourceWorkspace,setAuditRunHold,correctAuditSource,recordAuditSourceReparse,

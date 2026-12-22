@@ -5,6 +5,7 @@ import {receiptExpression} from './patch-parse-receipt-worker.mjs';
 import {bayOwnerConfiguration} from './bay-owner-config.mjs';
 import {claimBody,failureWorkflow} from './patch-worker-failure-recovery.mjs';
 import {kbankPdfCoverageGuard} from './kbank-pdf-coverage.mjs';
+import {patchSourceCopySelection} from './patch-source-copy-selection.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (name) => readFile(path.join(root, name), "utf8");
@@ -760,7 +761,7 @@ const connections = {
   "บันทึกว่าอ่านแล้วและรอไฟล์": { main: [[{ node: "จบรอบ Worker", type: "main", index: 0 }]] },
 };
 
-const workflow = { name: "Audit - Headless Reconciliation Worker - Hybrid PDF", nodes, connections, settings: { executionOrder: "v1", binaryMode: "separate", saveManualExecutions: true,...(process.env.AUTOMATIC_RECON_ERROR_WORKFLOW_ID?{errorWorkflow:process.env.AUTOMATIC_RECON_ERROR_WORKFLOW_ID}:{}) }, pinData: {}, active: false };
+const workflow = patchSourceCopySelection({ name: "Audit - Headless Reconciliation Worker - Hybrid PDF", nodes, connections, settings: { executionOrder: "v1", binaryMode: "separate", saveManualExecutions: true,...(process.env.AUTOMATIC_RECON_ERROR_WORKFLOW_ID?{errorWorkflow:process.env.AUTOMATIC_RECON_ERROR_WORKFLOW_ID}:{}) }, pinData: {}, active: false });
 const {patchWorkerPreflightGate}=await import('./worker-preflight-gate.mjs');
 patchWorkerPreflightGate(workflow);
 await writeFile(path.join(root, "n8n/audit-worker-error.json"),JSON.stringify(failureWorkflow(workflow),null,2)+"\n");

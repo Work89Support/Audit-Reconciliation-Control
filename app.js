@@ -1329,6 +1329,10 @@ VIEWS["mc8-sheets"] = root => MC8LiveSheets.mount(root, {
     await openEvidenceRelatedCase(row.id);
   },
   onNewCaseSet: ['lead','admin'].includes(state.role)?openManualPrimaryCaseSet:null,
+  onRestorePrimary: ['lead','admin'].includes(state.role)?(id,onReload)=>ManualPrimaryRecovery.open(id,{
+    actor:()=>Sb.authUser()?.id,role:()=>state.role,preview:Sb.manualPrimaryHeadRecoveryPreview,restore:Sb.restoreConfirmedManualPrimaryHead,
+    onRestored:async()=>{toast('คืนผลหลักเดิมแล้ว ไม่รันหรือสร้างเคสเพิ่ม','ok');await onReload?.();}
+  }):null,
   onCaseError: (error) => toast('เปิดเคสจริงไม่สำเร็จ: ' + (error?.message || 'ไม่ทราบสาเหตุ'), 'warn'),
   onFile: (file,date,company) => { if(file?.storage_path) openStoredFilePreview({path:file.storage_path,name:file.file_name,mime:file.mime_type,id:file.id,kind:file.kind,company:file.company||company,date,size:file.size_bytes,status:file.parse_error?'error':file.parsed?'parsed':'waiting'}); },
   exportWorkbook: (sheets, filename, meta) => Exporter.workbook(sheets, filename, meta),
