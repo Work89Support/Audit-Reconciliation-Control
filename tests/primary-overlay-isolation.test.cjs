@@ -21,6 +21,16 @@ const statusFn=app.match(/function dailyResultStatus\([^]*?\n}/)[0],status=new F
   assert.equal(JSON.stringify({rows,primary}),before);
  }
  const duplicates=await ctx.primaryOverlays([...rows,rows[6]]);assert.equal(duplicates.length,10);
- assert.ok(source.includes('if(primary?.stale)throw new Error(primary.message)'),'detail reader must still block stale primary, not silently promote it');
+ const detail=source.slice(source.indexOf('  async function matchedEvidence('),source.indexOf('  // A paused future queue',source.indexOf('  async function matchedEvidence(')));
+ const overview=source.slice(source.indexOf('  async function reconciliationOverview('),source.indexOf('  /* ไฟล์ประกอบของเคส',source.indexOf('  async function reconciliationOverview(')));
+ const stale={...primary,stale:true,review_reason:'รอบอ้างอิงเปลี่ยน ต้องตรวจสถานะผลเดิม'};
+ let fallbackReads=0,promoted=0;
+ const detailCtx=vm.createContext({readManualPrimary:async()=>stale,ManualPrimary:{run:()=>{promoted++;}},json:async()=>{fallbackReads++;return [];}});
+ vm.runInContext(detail+overview,detailCtx);
+ await assert.rejects(detailCtx.matchedEvidence('FR8','2026-10-17'),e=>e.message===stale.review_reason&&e.manualPrimary===stale,'detail reader blocks stale primary and preserves its recovery context');
+ const unavailable=await detailCtx.reconciliationOverview('FR8','2026-10-17');
+ assert.equal(unavailable.run,null);assert.equal(unavailable.complete,false);assert.equal(unavailable.cases.length,0);
+ assert.equal(unavailable.primaryUnavailable,stale);assert.equal(unavailable.primaryError,stale.review_reason);
+ assert.equal(promoted,0);assert.equal(fallbackReads,0,'stale primary cannot fall back to an older automatic report');
  console.log('PASS nine-company summary: stale or unreadable SK8 does not erase other companies; scoped warning and unchanged accepted reports/counts, no primary acceptance or case writes; detail safeguard retained.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
