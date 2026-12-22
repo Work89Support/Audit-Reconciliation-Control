@@ -1,0 +1,39 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const {PGlite}=await import(process.argv[2]);
+const db=new PGlite();
+const schema=fs.readFileSync('supabase/schema.sql','utf8');
+await db.exec(`create table recon_runs(id uuid primary key);
+${schema.match(/create table if not exists public\.recon_requirements \([\s\S]*?\n\);/)[0]}
+${schema.match(/create table if not exists public\.daily_recon_jobs \([\s\S]*?\n\);/)[0]}
+${schema.match(/create table if not exists public\.recon_notifications \([\s\S]*?\n\);/)[0]}
+create table mail_batches(id uuid primary key,company text,business_date date,business_system text);
+create table source_files(id uuid primary key,batch_id uuid,company text,file_name text,kind text,parsed boolean,parse_error text);
+create table exceptions(id uuid primary key,status text,detail text);
+insert into exceptions values(gen_random_uuid(),'closed','preserved history');
+insert into recon_requirements(company,required_groups) values
+('*','[["stm_pdf","pm_statement"],["bo_main"]]'),
+('MR9','[["stm_pdf"],["bo_main","manual_credit","manual_payment"]]'),
+('MC8','[["stm_pdf"],["bo_main"]]');`);
+const refresh=fs.readFileSync('supabase/20260824_recon_file_scope_fix.sql','utf8').match(/create or replace function public\.refresh_daily_recon_job\([\s\S]*?\n\$\$;/)[0];
+await db.exec(refresh);
+const add=async(date,company,kinds)=>{const batch=(await db.query('insert into mail_batches values(gen_random_uuid(),$1,$2,null) returning id',[company,date])).rows[0].id;
+for(const kind of kinds)await db.query('insert into source_files values(gen_random_uuid(),$1,$2,$3,$4,true,null)',[batch,company,company+'_'+kind+'_'+date+'.xlsx',kind]);};
+await add('2026-12-21','MR9',['bo_main','pm_statement']);
+await add('2026-12-21','MC8',['bo_main','pm_statement']);
+const job=async(date,company)=>(await db.query('select to_jsonb(refresh_daily_recon_job($1,$2)) j',[date,company])).rows[0].j;
+assert.equal((await job('2026-12-21','MR9')).status,'waiting_files');
+const before=(await db.query("select jsonb_agg(to_jsonb(j)) value from daily_recon_jobs j")).rows[0].value;
+const patch=fs.readFileSync('supabase/20261222_mr9_pm_ready.sql','utf8');
+await db.exec(patch);await db.exec(patch);
+assert.deepEqual((await db.query('select jsonb_agg(to_jsonb(j)) value from daily_recon_jobs j')).rows[0].value,before,'Migration does not requeue any job');
+const ready=await job('2026-12-21','MR9');assert.equal(ready.status,'ready');assert.deepEqual(ready.missing_groups,[]);assert.equal(ready.file_count,2);assert.equal(ready.parsed_count,2);
+assert.equal((await job('2026-12-21','MC8')).status,'waiting_files','Other company policy unchanged');
+for(const [date,kinds] of [['2026-12-22',['bo_main']],['2026-12-23',['pm_statement']],['2026-12-24',['bo_main','stm_pdf']]]){
+ await add(date,'MR9',kinds);assert.equal((await job(date,'MR9')).status,date==='2026-12-24'?'ready':'waiting_files');
+}
+assert.deepEqual((await db.query('select status,detail from exceptions')).rows,[{status:'closed',detail:'preserved history'}]);
+assert.equal((await db.query('select count(*)::int n from recon_runs')).rows[0].n,0);
+assert.doesNotMatch(patch,/create\s+or\s+replace\s+function|refresh_daily|\b(insert|delete)\s|update public\.(daily_recon_jobs|exceptions|recon_runs|manual_primary_results)/i,'Config only; no lifecycle or quality-gate replacement');
+console.log('PASS MR9 BO+PM ready, BO-only/PM-only wait, bank STM accepted, idempotent config, no requeue or closed-case mutation, other company unchanged');
+await db.close();
