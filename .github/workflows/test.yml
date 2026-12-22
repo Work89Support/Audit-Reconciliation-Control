@@ -40,7 +40,7 @@ jobs:
       - name: Verify all-role evidence checklist
         run: node tests/case-evidence-checklist.test.cjs
       - name: Verify current-primary read deduplication without business writes
-        run: node tests/summary-primary-read-flight.test.mjs
+        run: node tests/summary-primary-read-flight.test.mjs && node tests/daily-summary-file-scope.test.mjs
       - name: Verify cloud filter races and independent bounded reads without writes
         run: node tests/cloud-load-race.test.mjs && node tests/cloud-current-company-queue.test.mjs
       - name: Verify exclusion metadata UI without production writes
