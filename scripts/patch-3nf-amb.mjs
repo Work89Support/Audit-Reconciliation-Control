@@ -15,7 +15,21 @@ function install(code,before,after){
 // parser recovery code and unrelated company rules remain byte-for-byte intact.
 export function patchAmbRuntime(code){
   const formats=source('formats.js'),registry=source('registry.js'),engine=source('engine.js');
-  code=install(code,'  const SPECS = [','  const SPECS = [\n'+between(formats,'    {\n      code: "bo_amb",','    {\n      code: "bo_transaction_export",'));
+  const ambSpecs=between(formats,'    {\n      code: "bo_amb",','    {\n      code: "bo_transaction_export",');
+  if(code.includes('    {\n      code: "bo_amb",')){
+    const old=between(code,'    {\n      code: "bo_amb",','    {\n      code: "bo_transaction_export",');
+    assert(old===ambSpecs||new Set(['7963be8cb5ae8a1f5dd790caa64bc2e3f443dac37ed02b52940d7ef9880de078','a1c2af96e4e278971587d5e9beef835a093d26773ad9e130cba1d0cfabe66ab1']).has(createHash('sha256').update(old).digest('hex')),'AMB BO specs drifted');
+    code=code.replace(old,ambSpecs);
+  }else code=install(code,'  const SPECS = [','  const SPECS = [\n'+ambSpecs);
+  code=install(code,'if (spec.need.every((w) => hasHeader(cells, w))) {','if (spec.need.every((w) => spec.exact ? cells.includes(norm(w)) : hasHeader(cells, w))) {');
+  const parseStart='    const f = detect(rows) || detectPM(rows);';
+  const parseEnd='    const out = {';
+  const ambParse=between(formats,parseStart,parseEnd);
+  if(code.includes(parseStart)){
+    const old=between(code,parseStart,parseEnd);
+    assert(old===ambParse||old==='    const f = detect(rows) || detectPM(rows);\n    if (!f) return null;\n    const company = companyOf(fileName);\n','AMB BO parse guard drifted');
+    code=code.replace(old,ambParse);
+  }
   code=install(code,'"updatetime", "วันเวลาอัพเดต"','"updatetime", "updateddate", "updatedate", "วันเวลาอัพเดต"');
   code=install(code,'  const canonicalPm = (ch) => {','  const canonicalPm = (ch) => {\n'+formats.split('  const canonicalPm = (ch) => {\n')[1].split('\n')[0]);
   const companyHeader=between(code,'  function companyOf(fileName) {','  const OK_STATUS');
@@ -31,7 +45,7 @@ export function patchAmbRuntime(code){
   const ambBo=between(formats,'    bo_amb(','    bo_transaction_export(');
   if(code.includes('    bo_amb(')){
     const old=between(code,'    bo_amb(','    bo_transaction_export(');
-    assert(old===ambBo||new Set(['64225df4dae44692bc043563cd784d0b06823253026dfb7227035ef84d42d757','c0c90303f1022dd7f1950e8e54f4cca7b7a593337e4baf986ca64c1c0c994c8a']).has(createHash('sha256').update(old).digest('hex')),'AMB BO format drifted');
+    assert(old===ambBo||new Set(['64225df4dae44692bc043563cd784d0b06823253026dfb7227035ef84d42d757','c0c90303f1022dd7f1950e8e54f4cca7b7a593337e4baf986ca64c1c0c994c8a','c90432e7aef7a49932f660285c0a553971c4ae66a0e4f2b0a38f4bad176ae692']).has(createHash('sha256').update(old).digest('hex')),'AMB BO format drifted');
     code=code.replace(old,ambBo);
   }else code=install(code,'  const ROW = {\n','  const ROW = {\n'+ambBo);
   const provider='    pm_provider(f, r, i, company, drop, fileDir, meta) {';

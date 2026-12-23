@@ -75,3 +75,21 @@ policies, stored runs, accepted results, closed cases and permissions are retain
 
 Customer workbooks, statements, actual transaction data, private workflow exports
 and credentials must remain outside the repository.
+
+## BO ถอนรูปแบบยอดขอถอน / ยอดสุทธิ / ยอดคืนเงิน
+
+ไฟล์ BO ถอน W รองรับทั้งหัวคอลัมน์เดิม `Amount` และรูปแบบใหม่
+`Requested Amount`, `Net Withdraw Amount`, `Refund Amount` ที่มีครบพร้อม
+`Bank`, `Username`, `Date`, `Slip Date`, `Finance Type`.
+
+- รูปแบบใหม่ใช้ `Requested Amount` เป็นยอดเปรียบเทียบ เพื่อคงกฎ
+  AUTOPEER `Base Amount` เดิม เก็บยอดสุทธิและยอดคืนเงินแยกในหลักฐาน
+  และตรวจว่ายอดขอถอนเท่ากับยอดสุทธิรวมยอดคืนเงินเป็นหน่วยสตางค์
+- ใช้ทิศทางถอนจากชื่อไฟล์ W; `Wallet Type = CREDIT` ไม่ใช่ประเภทฝาก
+  ใช้ Bank เป็นชื่อบัญชีบริษัท/PM และเก็บ Bank Account เป็นบัญชีลูกค้า
+- คงกฎยูส/รหัสอ้างอิง ยอด และเวลา 3 ชั่วโมงเดิมทั้งหมด
+- หัวตาราง AMB ที่คอลัมน์ยอดไม่ครบต้องหยุดที่ Quality Gate
+  ห้ามใช้ตัวอ่านทั่วไปแทนและห้ามคาดเดาคอลัมน์ยอด
+- ทดสอบทั้ง browser modules และ parser/matcher ใน workers ทุกฉบับด้วย
+  `tests/three-nf-bo-withdraw-layout.test.mjs`. ข้อมูลทดสอบเป็นข้อมูลสมมติ
+  และตัวติดตั้งแก้เฉพาะโหนด parser/matcher โดยคง graph และ settings เดิม
