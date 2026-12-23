@@ -55,7 +55,16 @@ const Formats = (() => {
       code: "bo_amb",
       label: "BO เครือ AMB แยกฝาก-ถอน",
       side: "bo",
+      exact: true,
       need: ["Bank", "Username", "Date", "Amount", "Finance Type", "Slip Date"],
+    },
+    {
+      code: "bo_amb",
+      label: "BO เครือ AMB ถอน — ยอดขอถอน/สุทธิ/คืนเงิน",
+      side: "bo",
+      exact: true,
+      layout: "withdraw_requested",
+      need: ["Bank", "Username", "Date", "Slip Date", "Requested Amount", "Net Withdraw Amount", "Refund Amount", "Finance Type"],
     },
     {
       code: "bo_transaction_export",
@@ -157,7 +166,7 @@ const Formats = (() => {
       const cells = (rows[i] || []).map(norm);
       if (!cells.length) continue;
       for (const spec of SPECS) {
-        if (spec.need.every((w) => hasHeader(cells, w))) {
+        if (spec.need.every((w) => spec.exact ? cells.includes(norm(w)) : hasHeader(cells, w))) {
           const idx = {};
           const exactIdx = {};
           (rows[i] || []).forEach((raw, j) => {
@@ -378,8 +387,14 @@ const Formats = (() => {
 
   function parse(fileName, rows, businessDate) {
     const f = detect(rows) || detectPM(rows);
-    if (!f) return null;
     const company = companyOf(fileName);
+    // AMB BO has a declared direction. An unsupported layout must never fall
+    // through to the generic reader, where CREDIT means deposit and Bank
+    // Account is a customer account rather than the company/provider identity.
+    const ambBoHeader = company === '3NF' && /(?:^|[_\s-])BO(?:[_\s.-]|$)/i.test(fileName)
+      && rows.slice(0,30).some(row => ['bank','username','date','financetype'].every(key => (row||[]).map(norm).includes(key)));
+    if (ambBoHeader && f?.spec.code !== 'bo_amb') throw new Error('3NF BO: หัวคอลัมน์ยอดไม่รองรับ ต้องมี Amount หรือ Requested Amount, Net Withdraw Amount และ Refund Amount ครบ — ไม่ใช้ตัวอ่านทั่วไป');
+    if (!f) return null;
     const out = {
       fileName,
       company,
@@ -515,10 +530,27 @@ const Formats = (() => {
       const isPmChannel = ['AUTOPEER','ASKMEPAY'].includes(channel);
       const timeColumn = !isPmChannel && fileDir === 'deposit' ? 'Slip Date' : 'Date';
       const boT=stamp(valExact(f,r,'Date')),t=stamp(valExact(f,r,timeColumn));
-      const amount=num(valExact(f,r,'Amount'));
+      const requestedLayout = f.spec.layout === 'withdraw_requested';
+      if (requestedLayout && fileDir !== 'withdraw') throw new Error('3NF BO: รูปแบบ Requested Amount ใช้เฉพาะไฟล์ถอน W');
+      const amountColumn = requestedLayout ? 'Requested Amount' : 'Amount';
+      const amount=num(valExact(f,r,amountColumn));
+      let withdrawalAmounts;
+      if (requestedLayout) {
+        const readMoney = name => {
+          const text=valExact(f,r,name).replace(/[,\s฿]/g,'');
+          const value=Number(text), cents=Math.round(value*100);
+          // XLSX can serialize a two-decimal cell as 133.80000000000001.
+          // Accept only the tiny binary artifact; genuine sub-cent values fail.
+          if (!/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(text) || !Number.isSafeInteger(cents) || Math.abs(value*100-cents)>0.000001) throw new Error(`3NF BO แถว ${i+1}: ${name} ไม่ถูกต้อง — คงไว้ตรวจ`);
+          return cents;
+        };
+        const requested=readMoney('Requested Amount'), net=readMoney('Net Withdraw Amount'), refund=readMoney('Refund Amount');
+        if (requested !== net+refund) throw new Error(`3NF BO แถว ${i+1}: ยอดขอถอนต้องเท่ากับยอดสุทธิรวมยอดคืนเงิน — คงไว้ตรวจ`);
+        withdrawalAmounts={requestedAmount:requested/100,netWithdrawAmount:net/100,refundAmount:refund/100,amountBasis:'requested'};
+      }
       if (info) return {rowNo:i+1,company,subco:company,kind:'xb_information',source:'bo',formatCode:'bo_amb',
         infoCategory:channel,exclusionReason:'เครดิตประกอบ ไม่ใช่รายการฝากถอนเงินจริง',amount,raw:r.join(' | ')};
-      if (!label || !(amount>0) || !boT?.hasTime || !t?.hasTime) throw new Error(`3NF BO แถว ${i+1}: Bank, Amount หรือ ${timeColumn} ไม่ครบ`);
+      if (!label || !(amount>0) || !boT?.hasTime || !t?.hasTime) throw new Error(`3NF BO แถว ${i+1}: Bank, ${amountColumn} หรือ ${timeColumn} ไม่ครบ`);
       return {rowNo:i+1,source:'bo',formatCode:'bo_amb',company,subco:company,
         account:channel,channel,bank:isPmChannel?'':channel,isPmChannel,direction:fileDir,
         ...(channel==='ASKMEPAY'&&fileDir==='withdraw'?{providerOrderId:valExact(f,r,'THPAY Order ID'),ref:valExact(f,r,'THPAY Order ID')}:{}),
@@ -526,7 +558,8 @@ const Formats = (() => {
         // Unmatched SCB BO rows in the final hour wait for next-day STM.
         // Deposits use Slip Date; withdrawals use Date. Matched rows stay matched.
         ...(channel==='SCB'&&!isPmChannel&&t.sec>=82800&&t.sec<86400?{lateNight:true}:{}),
-        timeColumn,matchTimeColumn:timeColumn,amountColumn:'Amount',amount:Math.round(amount*100)/100,
+        timeColumn,matchTimeColumn:timeColumn,amountColumn,amount:Math.round(amount*100)/100,
+        ...(withdrawalAmounts?{withdrawalAmounts}:{}),
         memberCode:ambUser(valExact(f,r,'Username')),custAccount:valExact(f,r,'Bank Account'),
         custName:valExact(f,r,'Full Name'),boIdentityRaw:label,via:finance,
         note:valExact(f,r,'Remark'),performedBy:valExact(f,r,'Create By'),minutePrecision:!t.secPrecision,raw:r.join(' | ')};
