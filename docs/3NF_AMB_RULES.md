@@ -93,3 +93,14 @@ and credentials must remain outside the repository.
 - ทดสอบทั้ง browser modules และ parser/matcher ใน workers ทุกฉบับด้วย
   `tests/three-nf-bo-withdraw-layout.test.mjs`. ข้อมูลทดสอบเป็นข้อมูลสมมติ
   และตัวติดตั้งแก้เฉพาะโหนด parser/matcher โดยคง graph และ settings เดิม
+
+## BO promotion credits
+
+An exact `( 0 ) TAKEPROMOTION` Bank label in a deposit file is supporting
+evidence only when Finance Type is `TAKEPROMOTION`, Wallet Type is `CREDIT`,
+Amount is positive and Date is valid. Preserve the source row and amount as
+`xb_information`; exclude it from cash totals and reconciliation cases.
+Missing Slip Date is allowed for this verified credit operation only.
+A withdrawal, cash wallet, incomplete operation or similar provider name must
+not be silently classified as promotion credit. Normal bank deposits still
+require Slip Date.

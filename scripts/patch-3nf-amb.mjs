@@ -45,7 +45,7 @@ export function patchAmbRuntime(code){
   const ambBo=between(formats,'    bo_amb(','    bo_transaction_export(');
   if(code.includes('    bo_amb(')){
     const old=between(code,'    bo_amb(','    bo_transaction_export(');
-    assert(old===ambBo||new Set(['64225df4dae44692bc043563cd784d0b06823253026dfb7227035ef84d42d757','c0c90303f1022dd7f1950e8e54f4cca7b7a593337e4baf986ca64c1c0c994c8a','c90432e7aef7a49932f660285c0a553971c4ae66a0e4f2b0a38f4bad176ae692']).has(createHash('sha256').update(old).digest('hex')),'AMB BO format drifted');
+    assert(old===ambBo||new Set(['64225df4dae44692bc043563cd784d0b06823253026dfb7227035ef84d42d757','004d4fd635ce63e415a5b3d7a4e2d783ee714b99fd471610424dc342455b2496','c0c90303f1022dd7f1950e8e54f4cca7b7a593337e4baf986ca64c1c0c994c8a','c90432e7aef7a49932f660285c0a553971c4ae66a0e4f2b0a38f4bad176ae692']).has(createHash('sha256').update(old).digest('hex')),'AMB BO format drifted');
     code=code.replace(old,ambBo);
   }else code=install(code,'  const ROW = {\n','  const ROW = {\n'+ambBo);
   const provider='    pm_provider(f, r, i, company, drop, fileDir, meta) {';

@@ -524,7 +524,8 @@ const Formats = (() => {
       if (company !== '3NF') throw new Error('BO AMB เปิดใช้เฉพาะ 3NF');
       if (!fileDir) throw new Error('3NF BO ต้องระบุไฟล์ฝาก D หรือถอน W');
       const label = valExact(f,r,'Bank').trim(), finance = valExact(f,r,'Finance Type').trim().toUpperCase();
-      const info = /^\(\s*0\s*\)\s*(BONUS|CASHBACK|ADDCREDIT|AFF|CANCEL)/i.test(label);
+      const promotionCredit = /^\(\s*0\s*\)\s*TAKEPROMOTION\s*$/i.test(label);
+      const info = /^\(\s*0\s*\)\s*(BONUS|CASHBACK|ADDCREDIT|AFF|CANCEL)/i.test(label) || promotionCredit;
       const channel = /KPLUS_ADB/i.test(label) ? 'KBANK' : /AUTOPEER/i.test(label) ? 'AUTOPEER' : /ASKMEPAY|THPAY/i.test(label) ? 'ASKMEPAY'
         : label.replace(/^\(\s*\d+\s*\)\s*/, '').trim().toUpperCase();
       const isPmChannel = ['AUTOPEER','ASKMEPAY'].includes(channel);
@@ -534,6 +535,12 @@ const Formats = (() => {
       if (requestedLayout && fileDir !== 'withdraw') throw new Error('3NF BO: รูปแบบ Requested Amount ใช้เฉพาะไฟล์ถอน W');
       const amountColumn = requestedLayout ? 'Requested Amount' : 'Amount';
       const amount=num(valExact(f,r,amountColumn));
+      // TAKEPROMOTION is an internal promotion-credit operation. Require the
+      // explicit Bank + Finance Type + CREDIT wallet and the declared D file;
+      // a note or a similar provider name alone must never hide a cash row.
+      if (promotionCredit && (fileDir !== 'deposit' || finance !== 'TAKEPROMOTION'
+        || valExact(f,r,'Wallet Type').trim().toUpperCase() !== 'CREDIT'
+        || !(amount>0) || !boT?.hasTime)) throw new Error(`3NF BO แถว ${i+1}: TAKEPROMOTION ยังยืนยันว่าเป็นเครดิตโปรโมชั่นไม่ได้ — คงไว้ตรวจ`);
       let withdrawalAmounts;
       if (requestedLayout) {
         const readMoney = name => {
