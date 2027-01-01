@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');const S=require('../mc8-live-sheets.js');const P=require('../manual-primary.js');
+const row={company:'MR9',waiting:true,direction:'withdraw',boDate:'2027-01-01',account:'SYNTHETIC',boAccountLabel:'บัญชีPM บ้านอื่น SYNTHETIC',boAmount:250,pmAmount:null,pm:{},pmTime:'',pmDate:'',pmRaw:'',boSource:{fileId:'00000000-0000-4000-8000-000000000001',row:10}};
+assert.equal(S.canCreateBorrowedWaitingCase(row,true),true);
+for(const patch of [{company:'3XB'},{account:'AUTOPEER',boAccountLabel:'AUTOPEER'},{waiting:false},{direction:'all'},{boAmount:0},{boAmount:Infinity},{boSource:{fileId:'not-a-uuid',row:10}},{boSource:{...row.boSource,row:0}},{pmAmount:250,pmSource:{fileId:row.boSource.fileId,row:2}},{case:{id:'existing',status:'closed'}},{case:{id:'existing',status:'open'}},{case:{id:'existing',status:'pair_pending'}}])assert.equal(S.canCreateBorrowedWaitingCase({...row,...patch},true),false,JSON.stringify(patch));
+assert.equal(S.canCreateBorrowedWaitingCase(row,false),false);
+const primary={company:'MR9',business_date:'2027-01-01',id:'SYNTHETIC',base_run_id:null,retain_waiting_without_cases:true,report:{matched:1,stm_count:1,bo_count:2,exceptions:[{}],summary:{waiting_bo:[{},{}]}},case_set:{items:[{row_kind:'exception'},{row_kind:'waiting'}]}};
+const before=JSON.stringify(primary);assert.equal(P.run(primary).exception_count,2);assert.equal(JSON.stringify(primary),before);
+assert.equal(P.run({...primary,case_set:{items:[{row_kind:'exception'}]}}).exception_count,1);
+assert.equal(P.run({...primary,retain_waiting_without_cases:false}).exception_count,3);
+console.log('PASS MR9 borrowed waiting action boundaries and manual-primary counts; no state mutation.');

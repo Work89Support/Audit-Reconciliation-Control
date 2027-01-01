@@ -887,7 +887,12 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
         current=history.filter(e=>ids.has(e.id));
       }
       const waitingIds=new Set((run.primaryResult.case_set?.items||[]).filter(i=>i.row_kind==='waiting').map(i=>i.exception_id));
-      return {run,cases:ManualPrimary.cases(run.primaryResult,current),caseHistory:history.filter(e=>!ids.has(e.id)),caseHistoryDeferred,waitingHistory:current.filter(e=>waitingIds.has(e.id)),complete:!run.primaryResult.sourceCheckError,confirmations:[],confirmedRechecks:[],primaryResult:run.primaryResult,...await lateBblEvidence};
+      const mr9WaitingHistory=[];
+      if(company==='MR9')for(let offset=0;;offset+=500){
+        const rows=await json(`/rest/v1/exceptions?company=eq.MR9&business_date=eq.${encodeURIComponent(date)}&ex_type=eq.missing_stm&superseded_by_exception_id=is.null&select=*&order=id.asc&limit=500&offset=${offset}`,{includeHistorical:true,recoverRead:true});
+        mr9WaitingHistory.push(...rows);if(rows.length<500)break;
+      }
+      return {run,cases:ManualPrimary.cases(run.primaryResult,current),caseHistory:history.filter(e=>!ids.has(e.id)),caseHistoryDeferred,waitingHistory:[...new Map([...current.filter(e=>waitingIds.has(e.id)),...mr9WaitingHistory].map(e=>[e.id,e])).values()],complete:!run.primaryResult.sourceCheckError,confirmations:[],confirmedRechecks:[],primaryResult:run.primaryResult,...await lateBblEvidence};
     }
     if (!run.id) return {run,cases:[],complete:false,...await lateBblEvidence};
     let confirmedRechecks=[],recheckReportError='';
@@ -1986,6 +1991,7 @@ return rows.map(row=>{const key=row.company+'|'+row.business_date,v=resolved.get
     reconciliationOverview,
     confirmAuditPairs,
     registerBoWaitingCases: (runId, rows) => rpc('register_bo_waiting_cases', {p_run_id: runId, p_rows: rows}),
+    openMr9BorrowedWaitingCase: ({date,runId,fileId,sourceRow,primaryId}) => rpc('open_mr9_borrowed_waiting_case', {p_date:date,p_run_id:runId,p_file_id:fileId,p_source_row:sourceRow,p_primary_id:primaryId}),
     exceptionFiles,
     queueDueJobs,
     dailyJob,
