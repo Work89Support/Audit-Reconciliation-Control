@@ -80,6 +80,34 @@ for(const noRun of [false,true]){
  assert.equal((await read('select case_count from manual_primary_case_sets where primary_id=$1',[m.primary]))[0].case_count,1);
  await db.exec('reset role');await db.query("update test_manifest set files=jsonb_set(files,'{0,checksum}','\"CHANGED\"') where company='MR9'");await actor(3);await assert.rejects(call(m),/หลักฐานเปลี่ยน/);
 }
+// Legacy parsed BO files can lack checksums; exact physical identity still works.
+for(const manual of [false,true]){
+ const legacy=await seed({manual});legacy.files[0].checksum=null;
+ await db.query('update source_files set checksum=null where id=$1',[legacy.file]);
+ await db.query("update test_manifest set files=$1 where company='MR9'",[JSON.stringify(legacy.files)]);
+ if(manual)await db.query('update manual_primary_results set source_stamp=manual_primary_sources($1) where id=$2',[JSON.stringify(legacy.files),legacy.primary]);
+ await actor(3);const prior=await snapshot(legacy),opened=await call(legacy);assert.equal(opened.created,1);assert.equal((await call(legacy)).case_id,opened.case_id);
+ if(manual)assert.equal(await snapshot(legacy),prior,'legacy checksum does not alter accepted manual report');
+ await db.exec('reset role');
+}
+// Unknown checksums cannot collapse different BO transactions. An exact raw
+// source copy reuses history even if its physical row moved in the new export.
+const legacyCopy=await seed();await db.query("update source_files set checksum='' where id=$1",[legacyCopy.file]);await actor(3);
+const legacyOriginal=await call(legacyCopy);await db.exec('reset role');await db.query("update exceptions set status='closed' where id=$1",[legacyOriginal.case_id]);
+const legacyFrozen=JSON.stringify((await read('select * from exceptions where id=$1',[legacyOriginal.case_id]))[0]);
+for(const [copyId,row,raw,expectedCreated]of [[id(8871),11,legacyCopy.w.boRaw,0],[id(8872),10,legacyCopy.w.boRaw.replace('REF-SYNTHETIC','DIFFERENT-SYNTHETIC-REF'),1]]){
+ await db.query('insert into source_files select $1,batch_id,company,kind,parsed,parse_error,checksum from source_files where id=$2',[copyId,legacyCopy.file]);
+ legacyCopy.files[0]={...legacyCopy.files[0],id:copyId,physical_source_file_id:copyId,checksum:''};
+ await db.query("update test_manifest set files=$1 where company='MR9'",[JSON.stringify(legacyCopy.files)]);
+ const w={...legacyCopy.w,boRaw:raw,boSource:{fileId:copyId,row}};
+ await db.query('update recon_runs set file_ids=array_append(file_ids,$1) where id=$2',[copyId,legacyCopy.run]);
+ await db.query('update daily_recon_jobs set bo_waiting_snapshot=$1 where id=$2',[JSON.stringify({company:'MR9',business_date:legacyCopy.day,waiting_bo:[w]}),legacyCopy.job]);
+ await actor(3);const result=await call(legacyCopy,{file:copyId,row});assert.equal(result.created,expectedCreated);
+ if(!expectedCreated){assert.equal(result.case_id,legacyOriginal.case_id);assert.equal(result.status,'closed');}
+ else assert.notEqual(result.case_id,legacyOriginal.case_id,'equal amounts with unknown checksums are different sources');
+ await db.exec('reset role');
+}
+assert.equal(JSON.stringify((await read('select * from exceptions where id=$1',[legacyOriginal.case_id]))[0]),legacyFrozen);
 // Byte-identical BO copies must reuse a closed original without altering its history.
 const copied=await seed();await actor(3);const original=await call(copied);await db.exec('reset role');
 await db.query("update exceptions set status='closed' where id=$1",[original.case_id]);

@@ -73,7 +73,6 @@ begin
  end if;
  select * into strict f from public.source_files where id=p_file_id;
  if f.kind is distinct from 'bo_main' or not coalesce(f.parsed,false) or f.parse_error is not null
- or nullif(trim(f.checksum),'') is null
  or not exists(select 1 from public.mail_batches b where b.id=f.batch_id
    and coalesce(nullif(f.company,''),b.company)='MR9' and b.business_date=p_date)
  or not exists(select 1 from jsonb_array_elements(public.effective_audit_source_files('MR9',p_date)) x
@@ -87,13 +86,16 @@ begin
   raise exception 'แถวนี้จับคู่แล้ว กรุณาโหลดผลล่าสุด';
  end if;
  -- ล็อกงานเดียวกับตัวรันและตัวเปิดเคสเดิม: คำขอพร้อมกันจึงสร้างได้ครั้งเดียว
- -- สำเนาไฟล์ที่มี checksum เดียวกันต้องอ้างเคสเดิมด้วย ไม่เทียบจากยอดล้วน
+ -- ไฟล์เก่าบางฉบับไม่มี checksum: ใช้ไฟล์/แถวจริง และ BO ต้นฉบับครบแถว
+ -- สำเนา checksum เดียวกันหรือ BO เดิมครบแถวต้องอ้างเคสเดิม ไม่เทียบจากยอดล้วน
  select array_agg(x.id order by x.id) into candidates from public.exceptions x
  where x.company='MR9' and x.business_date=p_date
- and x.customer_details#>>'{source_rows,bo,row}'=p_source_row::text
- and (x.customer_details#>>'{source_rows,bo,fileId}'=p_file_id::text
-  or exists(select 1 from public.source_files sf
-   where sf.id::text=x.customer_details#>>'{source_rows,bo,fileId}' and sf.checksum=f.checksum));
+ and ((x.customer_details#>>'{source_rows,bo,row}'=p_source_row::text
+   and (x.customer_details#>>'{source_rows,bo,fileId}'=p_file_id::text
+    or (nullif(trim(f.checksum),'') is not null and exists(select 1 from public.source_files sf
+     where sf.id::text=x.customer_details#>>'{source_rows,bo,fileId}' and sf.checksum=f.checksum))))
+  or (nullif(trim(x.bo_raw),'') is not null and x.bo_raw=(w->>'boRaw')
+   and x.customer_details#>>'{source_rows,bo,fileId}' is not null));
  if coalesce(cardinality(candidates),0)>1 then raise exception 'พบเคสต้นทางซ้ำ ต้องตรวจประวัติก่อน';end if;
  if cardinality(candidates)=1 then
   select * into strict e from public.exceptions where id=candidates[1];
