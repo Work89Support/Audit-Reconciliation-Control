@@ -709,7 +709,7 @@
     if(activity&&directionOf(row.direction)==='deposit'&&hasSide(row,'bo')&&!hasSide(row,'pm'))return true;
     return COMPANIES.includes(row.company)&&directionOf(row.direction)==='deposit'
       &&/^[-—–]$/.test(String(row.boAccountLabel||row.account||'').trim())
-      &&hasSide(row,'bo')&&!hasSide(row,'pm');
+      &&hasSide(row,'bo')&&row.pmSource==null&&row.pmAmount==null&&!hasSide(row,'pm');
   }
   const ACCOUNT_HEADERS=Object.freeze(['STM/PM · วัน / เวลา','STM/PM · ยอด','STM/PM · User','STM/PM · บัญชีลูกค้า','STM/PM · อ้างอิง','BO · วัน / เวลา','BO · ยอด','BO · User','BO · บัญชีลูกค้า','BO · อ้างอิง','บัญชีบริษัท / Provider','เหตุผลระบบ','หมายเหตุ Audit','สถานะ Audit']);
   function boOnlyTemplate(name){return {name,boOnly:true,headers:['รหัส','เวลา','ประเภท','BO ฝาก','BO ถอน','ธนาคาร','ยูสเซอร์','ผู้ดำเนินการ','ไฟล์ BO ต้นทาง','แถวต้นทาง','หมายเหตุ'],boStart:0};}
@@ -943,8 +943,18 @@
       ||result.startsWith('ยอดจับคู่แล้ว · รอตรวจ');
   }
   function toneOf(status){return status==='รอหัวหน้าอนุมัติ'?'neutral':status==='ปิดได้ทันที'||status.startsWith('ปิดเคสแล้ว')||status.startsWith('แจ้งข้อมูล')?'success':status.startsWith('ยังไม่มี STM/PM')||status.startsWith('ต้องตรวจเพิ่ม')||status.startsWith('ค้างรอข้อมูลข้ามวัน')||status.startsWith('ยอดจับคู่แล้ว')?'warning':'error';}
-  function caseControl(row,complete,activeHold){
+  function canCreateBorrowedWaitingCase(row,complete=true){
+    return complete&&row?.company==='MR9'&&row.waiting===true&&!row.case
+      &&isBorrowAccount(row.boAccountLabel||row.account,'MR9')
+      &&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.boSource?.fileId||'')
+      &&Number.isInteger(Number(row.boSource?.row))&&Number(row.boSource.row)>0
+      &&['deposit','withdraw'].includes(row.direction)&&Number.isFinite(Number(row.boAmount))&&Number(row.boAmount)>0
+      &&row.pmSource==null&&row.pmAmount==null&&!hasSide(row,'pm');
+  }
+  const waitingCaseKey=row=>`${row.company}|${row.boSource?.fileId}|${row.boSource?.row}`;
+  function caseControl(row,complete,activeHold,createWaiting=false,busy=false){
     if(row.case?.id&&row.case.status==='pair_pending')return '<button type="button" class="mc8-pending-approval" disabled aria-disabled="true">รอหัวหน้าอนุมัติ</button>';
+    if(createWaiting&&!activeHold&&canCreateBorrowedWaitingCase(row,complete))return `<button type="button" data-live-waiting-case="${esc(row.key)}" ${busy?'disabled aria-disabled="true"':''}>${busy?'กำลังเปิดเคส…':'เปิดเคสจริง'}</button>`;
     if(!canOpenRealCase(row,complete))return '';
     return `<button type="button" data-live-case="${esc(row.key)}">${activeHold?'ดูเคสพักตรวจ':'เปิดเคสจริง'}</button>`;
   }
@@ -1320,7 +1330,7 @@
     const companies=(opts.companies||COMPANIES).filter(c=>COMPANIES.includes(c));
     let company=companies.includes(opts.company)?opts.company:(companies.includes(remembered.company)?remembered.company:companies[0]||'MC8');
     let date=opts.date||remembered.date||'2026-09-16',pm='all',direction='all',status='all',sheet='summary',page=0,data=null,files=[],holdScopes=[],holdLoading=false,holdError='',loading=false,auxLoading=false,error='',fileError='',generation=0,fullscreen=false,wrapText=false,caseReceipt='';
-    const columnFilters={},sortBySheet={};
+    const columnFilters={},sortBySheet={},creatingCases=new Set();
     const viewKey=()=>`${company}|${date}`;
     const restoreView=()=>{
       const saved=viewStates.get(viewKey());
@@ -1390,7 +1400,7 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
         <section class="mc8-summary" id="mc8-live-summary"><h3>สรุปยอดแยกตามบัญชี BO</h3><div class="mc8-summary-scroll"><table><thead><tr><th>บัญชี</th><th>STM / PM<br>รายการ / ยอด</th><th>BO<br>รายการ / ยอด</th><th>จับคู่แล้ว</th><th>ไม่จับคู่ PM</th><th>ไม่จับคู่ BO</th><th>ข้ามวัน</th><th>ซ้ำ / กำกวม</th><th>ต่างก่อนข้ามวัน</th><th>ต่างหลังข้ามวัน</th><th>สถานะ</th></tr></thead><tbody>${accountGroups.map(group=>summaryRow(group.label,summarize(group.rows),complete,group.key,holdForAccount(holdScopes,company,date,group.account),group.labelHint)).join('')}</tbody>${summaryFooter(supported,complete,accountGroups.length)}</table></div><p>จำนวนและยอดคั่นด้วย / · แถวรวมไม่นับซ้ำ${excludedAccountRows.length?` · ไม่สร้างชีตบัญชีว่าง - ฝาก (${excludedAccountRows.length} รายการ) · แถวรวมยังคงยอดต้นทางเดิม รวมรายการที่ไม่สร้างชีต · ตรวจย้อนหลังได้ในข้อมูลทั้งหมด`:' · รายการที่ระบุบัญชี BO ไม่ได้ยังแสดงแยกไว้ ไม่ซ่อนหลักฐาน'}</p></section>
         <div class="mc8-tabs" role="tablist" aria-label="หน้า Audit">${viewTabs.map(([value,label])=>`<button type="button" role="tab" aria-selected="${sheet===value}" data-live-sheet="${esc(value)}">${esc(label)}<small>${value==='all'?'ทุกสถานะ':value==='summary'?'ภาพรวม':value.startsWith('xb-info:')?'ไม่เข้ากระทบยอด':value.startsWith('bo-account:')?'STM/PM ↔ BO':'STM/PM รอ BO'}</small></button>`).join('')}</div>
         <div class="mc8-filters"><label>PM<select id="mc8-live-pm"><option value="all">ทุก PM</option>${[...new Set(all.map(r=>r.account))].sort().map(a=>`<option ${pm===a?'selected':''} value="${esc(a)}">${esc(a)}</option>`).join('')}</select></label><label>ประเภท<select id="mc8-live-direction">${[['all','ฝากและถอน'],['deposit','ฝาก'],['withdraw','ถอน']].map(([v,t])=>`<option value="${v}" ${direction===v?'selected':''}>${t}</option>`).join('')}</select></label><label>ผลตรวจ<select id="mc8-live-status">${[['all','ทั้งหมด'],...Object.entries(labels)].map(([v,t])=>`<option value="${v}" ${status===v?'selected':''}>${t}</option>`).join('')}</select></label></div>${rulePanel(company)}${columnTools}
-        ${sheet==='summary'?`<p class="mc8-summary-focus">หน้าสรุปแสดงจำนวนและยอดของ ${accountGroups.length} หน้ารายละเอียด พร้อมแถวรวมท้ายตารางด้านบน</p>`:`${holdNotice(holdForAccount(holdScopes,company,date,accountGroups.find(group=>group.key===sheet)?.account))}${SHEETS.includes(layoutSheet)?'<p class="mc8-source-note"><b>ที่มาของข้อความ:</b> ช่อง “หมายเหตุ/โน้ต” อ่านจากช่องหมายเหตุในไฟล์ BO ต้นทาง ไม่ใช่ Note ที่ Audit พิมพ์เพิ่ม หากเป็น Sapan/Spean ระบบจะแสดงเฉพาะรหัส 6aa… ที่ใช้จับคู่ ส่วน “เงื่อนไขที่จับคู่” และ “หมายเหตุ Audit” เป็นข้อมูลที่ระบบ/Audit แยกเก็บคนละคอลัมน์</p>':''}<p role="status">แสดงครบ ${shown.length} จาก ${baseShown.length} แถวในหน้าเดียว · เลื่อนในตารางได้ทั้งแนวตั้งและแนวนอน · ยอดรวมท้ายตารางคำนวณตามตัวกรองปัจจุบัน</p><div class="mc8-scroll" tabindex="0" aria-label="ตาราง ${esc(sheet==='all'?'ข้อมูลทั้งหมด':accountGroups.find(group=>group.key===sheet)?.label||sheet)}"><table class="mc8-grid"><thead>${providerHeader(view.headers,layoutSheet,visible,rules,sort,filterOptions)}</thead><tbody>${view.rows.map((values,rowIndex)=>{const source=pageRows[rowIndex],activeHold=source.waiting&&source.case?.status!=='closed'?holdForAccount(holdScopes,company,date,source.account):null,rowStatus=activeHold?'พักตรวจ / รอ STM · บัญชีถูกระงับ':auditStatus(source,complete),tone=activeHold?'warning':toneOf(rowStatus),rowNumber=rowIndex+2;return `<tr class="mc8-${tone}">${SHEETS.includes(layoutSheet)?`<th scope="row" class="mc8-rownum">${rowNumber}</th>`:''}${visible.map(index=>{const displayed=activeHold&&view.headers[index]==='สถานะ Audit'?rowStatus:renderCell(values[index],view.headers[index]),longText=displayed.length>28;return `<td class="${headerTone(view.headers[index],index,view.headers,layoutSheet)} ${longText?'mc8-long-text':''}" title="${esc(displayed)}" ${longText?'data-live-text-cell tabindex="0" role="button" aria-expanded="false"':''}>${esc(displayed)||'—'}${index===visible[visible.length-1]?' '+caseControl(source,complete,activeHold):''}</td>`;}).join('')}</tr>`;}).join('')||`<tr><td colspan="${visible.length+(SHEETS.includes(layoutSheet)?1:0)}">ไม่พบรายการตามตัวกรองคอลัมน์</td></tr>`}</tbody>${providerFooter(fullView.headers,fullView.rows,layoutSheet,visible,scope)}</table></div>${totalsPanel(sheet==='all'?'ข้อมูลทั้งหมด':accountGroups.find(group=>group.key===sheet)?.label||sheet,scope,complete,pmAmountHeader(fullView.headers,layoutSheet))}`}
+        ${sheet==='summary'?`<p class="mc8-summary-focus">หน้าสรุปแสดงจำนวนและยอดของ ${accountGroups.length} หน้ารายละเอียด พร้อมแถวรวมท้ายตารางด้านบน</p>`:`${holdNotice(holdForAccount(holdScopes,company,date,accountGroups.find(group=>group.key===sheet)?.account))}${SHEETS.includes(layoutSheet)?'<p class="mc8-source-note"><b>ที่มาของข้อความ:</b> ช่อง “หมายเหตุ/โน้ต” อ่านจากช่องหมายเหตุในไฟล์ BO ต้นทาง ไม่ใช่ Note ที่ Audit พิมพ์เพิ่ม หากเป็น Sapan/Spean ระบบจะแสดงเฉพาะรหัส 6aa… ที่ใช้จับคู่ ส่วน “เงื่อนไขที่จับคู่” และ “หมายเหตุ Audit” เป็นข้อมูลที่ระบบ/Audit แยกเก็บคนละคอลัมน์</p>':''}<p role="status">แสดงครบ ${shown.length} จาก ${baseShown.length} แถวในหน้าเดียว · เลื่อนในตารางได้ทั้งแนวตั้งและแนวนอน · ยอดรวมท้ายตารางคำนวณตามตัวกรองปัจจุบัน</p><div class="mc8-scroll" tabindex="0" aria-label="ตาราง ${esc(sheet==='all'?'ข้อมูลทั้งหมด':accountGroups.find(group=>group.key===sheet)?.label||sheet)}"><table class="mc8-grid"><thead>${providerHeader(view.headers,layoutSheet,visible,rules,sort,filterOptions)}</thead><tbody>${view.rows.map((values,rowIndex)=>{const source=pageRows[rowIndex],activeHold=source.waiting&&source.case?.status!=='closed'?holdForAccount(holdScopes,company,date,source.account):null,rowStatus=activeHold?'พักตรวจ / รอ STM · บัญชีถูกระงับ':auditStatus(source,complete),tone=activeHold?'warning':toneOf(rowStatus),rowNumber=rowIndex+2;return `<tr class="mc8-${tone}">${SHEETS.includes(layoutSheet)?`<th scope="row" class="mc8-rownum">${rowNumber}</th>`:''}${visible.map(index=>{const displayed=activeHold&&view.headers[index]==='สถานะ Audit'?rowStatus:renderCell(values[index],view.headers[index]),longText=displayed.length>28;return `<td class="${headerTone(view.headers[index],index,view.headers,layoutSheet)} ${longText?'mc8-long-text':''}" title="${esc(displayed)}" ${longText?'data-live-text-cell tabindex="0" role="button" aria-expanded="false"':''}>${esc(displayed)||'—'}${index===visible[visible.length-1]?' '+caseControl(source,complete,activeHold,!!opts.openBorrowedWaitingCase&&!!opts.onCase&&!auxLoading&&source.boDate===date,creatingCases.has(waitingCaseKey(source))):''}</td>`;}).join('')}</tr>`;}).join('')||`<tr><td colspan="${visible.length+(SHEETS.includes(layoutSheet)?1:0)}">ไม่พบรายการตามตัวกรองคอลัมน์</td></tr>`}</tbody>${providerFooter(fullView.headers,fullView.rows,layoutSheet,visible,scope)}</table></div>${totalsPanel(sheet==='all'?'ข้อมูลทั้งหมด':accountGroups.find(group=>group.key===sheet)?.label||sheet,scope,complete,pmAmountHeader(fullView.headers,layoutSheet))}`}
         <details><summary>ไฟล์ต้นทางของผลรอบนี้ (${files.length})</summary>${fileError?`<p role="alert">${esc(fileError)}</p>`:''}<ul>${files.map(f=>`<li>${esc(f.file_name)} · ${esc(f.kind)} ${opts.onFile?`<button data-live-file="${esc(f.id)}">ดูไฟล์ต้นทาง</button>`:''}</li>`).join('')}</ul></details>`:!loading&&!error?`<p>ยังไม่มีผลกระทบยอดที่อ่านได้ของ ${esc(company)} ในวันที่เลือก</p>`:''}</section>`;
       container.querySelector('#mc8-live-company').onchange=e=>{company=e.target.value;remembered.company=company;opts.onCompany?.(company);sheet='summary';pm='all';load();};
       const nextQueue=container.querySelector('#mc8-live-next-cases');if(nextQueue)nextQueue.onclick=async()=>{nextQueue.disabled=true;try{await opts.onNextCaseQueue({company,date});}catch(error){opts.onCaseError?.(error,null,company);}finally{if(document.body?.contains?.(nextQueue))nextQueue.disabled=false;}};
@@ -1458,6 +1468,36 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
         }catch(error){opts.onCaseError?.(error,liveCase,company);}
         finally{if(document.body?.contains?.(b)){b.disabled=false;b.textContent=original;}}
       });
+      container.querySelectorAll('[data-live-waiting-case]').forEach(b=>b.onclick=async()=>{
+        const row=all.find(r=>r.key===b.dataset.liveWaitingCase);
+        if(!canCreateBorrowedWaitingCase(row,complete)||!opts.openBorrowedWaitingCase)return;
+        const key=waitingCaseKey(row),scope=viewKey(),g=generation,requestedSheet=sheet,actor=opts.waitingCaseActor?.();
+        const request={date,runId:data.run.id||null,primaryId:data.primaryResult?.id||null,
+          fileId:row.boSource.fileId,sourceRow:Number(row.boSource.row)};
+        if(creatingCases.has(key))return;
+        creatingCases.add(key);draw();
+        const current=()=>alive()&&opts.signedIn()&&opts.waitingCaseActor?.()===actor&&viewKey()===scope&&generation===g;
+        try{
+          const result=await opts.openBorrowedWaitingCase(request);
+          if(!result?.case_id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.case_id)
+            ||![0,1].includes(result.created)||result.company!=='MR9'||result.date!==request.date||result.file_id!==request.fileId
+            ||Number(result.source_row)!==request.sourceRow||(result.run_id||null)!==request.runId
+            ||(result.primary_id||null)!==request.primaryId)throw Error('ใบรับเคสไม่ตรงขอบเขตที่เลือก');
+          if(!current())return;
+          caseReceipt=result.created?'เปิดเคสรอ STM แล้ว · ไม่รันกระทบยอดและไม่บันทึกความเสียหาย':'อ้างเคสเดิมแล้ว · ไม่สร้างซ้ำและไม่เปลี่ยนสถานะ';
+          const nextGeneration=generation+1;
+          await load({preserveView:true});
+          if(!alive()||!opts.signedIn()||opts.waitingCaseActor?.()!==actor||viewKey()!==scope||generation!==nextGeneration)return;
+          sheet=requestedSheet;draw();
+          try{await opts.onCase?.({id:result.case_id,status:result.status},'MR9');}
+          catch(e){opts.onCaseError?.(e,{id:result.case_id},'MR9');}
+        }catch(e){
+          if(current()){
+            await load({preserveView:true});
+            if(alive()&&opts.signedIn()&&opts.waitingCaseActor?.()===actor&&viewKey()===scope){sheet=requestedSheet;error='ยังยืนยันการเปิดเคสไม่ได้ · '+e.message+' · ตรวจผลล่าสุดก่อนลองอีกครั้ง';draw();}
+          }
+        }finally{creatingCases.delete(key);if(alive()&&opts.signedIn()&&opts.waitingCaseActor?.()===actor&&viewKey()===scope)draw();}
+      });
       container.querySelectorAll('[data-live-file]').forEach(b=>b.onclick=()=>opts.onFile?.(files.find(f=>f.id===b.dataset.liveFile),date,company));
       const createButton=container.querySelector('#mc8-create-bo-cases');
       const exportCasesButton=container.querySelector('#mc8-export-bo-cases');
@@ -1488,6 +1528,6 @@ ${data?.primaryResult?`<section class="primary-result-note"><strong>ใช้ผ
     };
     load();
   }
-  root.MC8LiveSheets={mount,ambCaseExplanation,catpayCaseExplanation,resultComplete,bayStatementDisplayRecords,hydrateBoOperators,hydrateBayStatementDisplay,bayStatementDisplay,informationSheets,rowsOf,accountReviewGroups,holdForAccount,filter,filterAndSortEntries,columnMatch,providerOf,sheetOf,summarize,summaries,auditStatus,canOpenRealCase,buildAuditExportSheets,tableView,providerHeader,providerFooter,pmAmountHeader,COMPANIES,SHEETS,ALL_HEADERS,STATEMENT_HEADERS};
+  root.MC8LiveSheets={mount,ambCaseExplanation,catpayCaseExplanation,resultComplete,bayStatementDisplayRecords,hydrateBoOperators,hydrateBayStatementDisplay,bayStatementDisplay,informationSheets,rowsOf,accountReviewGroups,holdForAccount,filter,filterAndSortEntries,columnMatch,providerOf,sheetOf,summarize,summaries,auditStatus,canOpenRealCase,canCreateBorrowedWaitingCase,buildAuditExportSheets,tableView,providerHeader,providerFooter,pmAmountHeader,COMPANIES,SHEETS,ALL_HEADERS,STATEMENT_HEADERS};
   if(typeof module!=='undefined')module.exports=root.MC8LiveSheets;
 })(typeof window==='undefined'?globalThis:window);

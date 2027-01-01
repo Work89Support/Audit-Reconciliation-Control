@@ -1320,6 +1320,8 @@ VIEWS["mc8-sheets"] = root => MC8LiveSheets.mount(root, {
   onManageFiles: openFileRunManagement,
   exportBoWaitingCases: downloadBoWaitingCaseRequest,
   onNextCaseQueue: can('request_clarify') ? scope=>showReadOnlyCaseQueue({...scope,account:''}) : null,
+  openBorrowedWaitingCase: can('request_clarify') ? request=>Sb.openMr9BorrowedWaitingCase(request) : null,
+  waitingCaseActor: ()=>Sb.authUser()?.id,
   isActive: () => state.route === 'mc8-sheets',
   onLocal: () => MC8Sheets.render(root),
   onCompany: company => { state.dailySummary.company = company; },
